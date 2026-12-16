@@ -23,17 +23,18 @@
 3. OS-level isolated execution for arbitrary commands (the current sandbox is a restricted interpreter for snippets, not a container/VM boundary).
 4. Authorized browser *automation* (clicking, forms, sessions) and external integrations for booking, messaging, documents, and other workflows. Read-only page extraction is implemented; automation is not.
 5. Long-term semantic memory and user-controlled retention beyond the current saved conversation history.
-6. Production authentication: email verification, registration/login throttling, password reset, token revocation, and hardened sessions.
-7. Vault key rotation, credential lifecycle controls, and provider usage limits.
-8. Native Android/iOS clients (the current PWA is installable but not a native app).
-9. Observability, backups, load tests, security review, penetration tests, and verified production deployment.
+6. Production authentication: registration throttling/CAPTCHA, breached-password checks, complete browser CSRF/session hardening, and automated security notices. Login throttling, verification/reset flows, token revocation and session management are already present.
+7. Operator-safe VAX VAULT master-key rotation/re-encryption and provider usage limits. Per-secret rotation/revocation is present.
+8. Native Android/iOS clients (the current PWA is installable but not a native app; Flutter client source is a scaffold, not a released build).
+9. Versioned DB migrations, automated backups/restore tests, production observability, load tests, independent security review, penetration tests, and verified cloud deployment.
 
 Do not mark any remaining item complete based only on a file or interface stub. External services (Railway, Supabase, and the model provider) must be configured and verified separately. No production service has been deployed by this repository update.
 
 ## Update: structure limits and growth batch
-- The project is capped at 100 files, and every file is capped at 800
-  lines. CI enforces both limits. Oversized modules were redistributed
-  into existing files: shared tool/sandbox policy in
+- The repository currently contains 255 tracked files on the integrated
+  main snapshot. The local quality script checks an 800-line per-file
+  ceiling; there is no enforced 100-file repository cap. Oversized modules
+  were redistributed into existing files: shared tool/sandbox policy in
   `vax_api/services/policy.py`, tool handlers with their surfaces
   (text, data, quantitative, locale, validators), sandbox statement /
   call / builtin mixins, the CSS tail inline in `web/index.html`, and
