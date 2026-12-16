@@ -12,6 +12,7 @@ from nova_api.routes.chat import router as chat_router
 from nova_api.routes.auth import router as auth_router
 from nova_api.routes.approvals import router as approvals_router
 from nova_api.routes.vault import router as vault_router
+from nova_api.routes.tools import router as tools_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -41,6 +42,7 @@ app.include_router(chat_router, prefix="/v1", tags=["AI chat"])
 app.include_router(auth_router, prefix="/v1", tags=["authentication"])
 app.include_router(approvals_router, prefix="/v1", tags=["approvals"])
 app.include_router(vault_router, prefix="/v1", tags=["vault"])
+app.include_router(tools_router, prefix="/v1", tags=["tools"])
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 app.mount("/web", StaticFiles(directory=WEB_DIR), name="web")
