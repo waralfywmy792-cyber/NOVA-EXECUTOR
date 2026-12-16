@@ -1,0 +1,8 @@
+[package]
+name = "nova-stealth"
+version = "0.1.0"
+edition = "2021"
+description = "NOVA Stealth core: constant-time fingerprint comparison and masking"
+license = "MIT"
+
+[dependencies]

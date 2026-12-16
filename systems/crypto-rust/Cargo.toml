@@ -1,0 +1,8 @@
+[package]
+name = "nova-crypto"
+version = "0.1.0"
+edition = "2021"
+description = "NOVA Encryption core: SHA-256 fingerprints and constant-time comparison"
+license = "MIT"
+
+[dependencies]
