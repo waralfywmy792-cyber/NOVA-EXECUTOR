@@ -6,11 +6,11 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from nova_api.config import settings
-from nova_api.db import SessionLocal, initialize_database
-from nova_api.main import app
-from nova_api.models import Approval
-from nova_api.services.integrations import IntegrationError, SafeHttpClient, validate_url
+from vax_api.config import settings
+from vax_api.db import SessionLocal, initialize_database
+from vax_api.main import app
+from vax_api.models import Approval
+from vax_api.services.integrations import IntegrationError, SafeHttpClient, validate_url
 
 settings.auth_secret = "test-only-secret-that-is-long-enough-123456"
 initialize_database()
@@ -21,7 +21,7 @@ PUBLIC = lambda host: ["93.184.216.34"]  # noqa: E731
 def _headers():
     r = client.post("/v1/auth/register", json={
         "email": f"{uuid4().hex}@example.com",
-        "password": "NOVA-test-password-2026!",
+        "password": "VAX-test-password-2026!",
     })
     assert r.status_code == 201
     return {"Authorization": "Bearer " + r.json()["access_token"]}
@@ -52,7 +52,7 @@ def test_high_risk_tool_creates_approval_then_executes_once(monkeypatch):
     assert decided.json()["decision_reason"] == "checked by owner"
 
     # Execute with a mocked transport: no real external connection.
-    import nova_api.services.integrations as integrations
+    import vax_api.services.integrations as integrations
     real_client = integrations.SafeHttpClient
     transport = httpx.MockTransport(
         lambda request: httpx.Response(200, text='{"ok": true}',
@@ -139,7 +139,7 @@ def test_safe_http_size_cap_and_redirect_refusal():
 
 
 def test_is_public_ip_edge_ranges():
-    from nova_api.services.integrations import is_public_ip
+    from vax_api.services.integrations import is_public_ip
     assert is_public_ip("93.184.216.34") is True
     assert is_public_ip("2606:4700:4700::1111") is True
     for blocked in (
@@ -216,7 +216,7 @@ def test_validate_url_shape_edge_cases():
 
 
 def test_allowlist_normalisation_fails_closed():
-    from nova_api.services.integrations import normalize_allowlist
+    from vax_api.services.integrations import normalize_allowlist
     assert normalize_allowlist([
         "https://API.Example.com:443/path", "*.Trusted.Test", "example.com",
         "example.com", "bad_label", "localhost", "", "  ",
@@ -249,15 +249,15 @@ def test_safe_http_headers_charset_and_declared_size():
 
 # --- Obfuscation, fingerprints, bulk reject, audit redaction ------------
 
-from nova_api.models import AuditEvent
-from nova_api.services.approval import (
+from vax_api.models import AuditEvent
+from vax_api.services.approval import (
     assess_instruction,
     clean_decision_reason,
     decision_guard,
     summarize_approvals,
     tool_args_fingerprint,
 )
-from nova_api.services.policy import explain_policy_decision, normalize_instruction
+from vax_api.services.policy import explain_policy_decision, normalize_instruction
 
 
 def test_classifier_sees_through_obfuscation():
@@ -367,7 +367,7 @@ def test_bulk_reject_skips_foreign_decided_and_duplicates():
 def test_approval_args_and_audit_details_are_redacted():
     registered = client.post("/v1/auth/register", json={
         "email": f"{uuid4().hex}@example.com",
-        "password": "NOVA-test-password-2026!"})
+        "password": "VAX-test-password-2026!"})
     headers = {"Authorization": "Bearer " + registered.json()["access_token"]}
     user_id = registered.json()["user_id"]
     with SessionLocal() as db:
@@ -417,7 +417,7 @@ def test_decision_reason_is_masked_in_response_and_audit():
 
 
 def test_integration_explainers_and_url_risk_report():
-    from nova_api.services.integrations import (
+    from vax_api.services.integrations import (
         allowlist_coverage,
         canonicalize_url_for_audit,
         content_type_policy,

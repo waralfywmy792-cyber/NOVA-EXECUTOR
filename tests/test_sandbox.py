@@ -4,10 +4,10 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from nova_api.config import settings
-from nova_api.db import initialize_database
-from nova_api.main import app
-from nova_api.services.sandbox import SandboxError, run_sandbox
+from vax_api.config import settings
+from vax_api.db import initialize_database
+from vax_api.main import app
+from vax_api.services.sandbox import SandboxError, run_sandbox
 
 settings.auth_secret = "test-only-secret-that-is-long-enough-123456"
 initialize_database()
@@ -17,7 +17,7 @@ client = TestClient(app)
 def _headers():
     response = client.post("/v1/auth/register", json={
         "email": f"{uuid4().hex}@example.com",
-        "password": "NOVA-test-password-2026!",
+        "password": "VAX-test-password-2026!",
     })
     assert response.status_code == 201
     return {"Authorization": "Bearer " + response.json()["access_token"]}
@@ -279,8 +279,8 @@ def test_security_limits_cannot_be_caught():
 
 def test_fstrings():
     assert result_of("x = 5\nf'{x:03d}'") == "'005'"
-    assert result_of("name = 'nova'\nf'hi {name!r} {name.upper()}'") \
-        == "\"hi 'nova' NOVA\""
+    assert result_of("name = 'vax'\nf'hi {name!r} {name.upper()}'") \
+        == "\"hi 'vax' VAX\""
     assert result_of("x = 3.14159\nf'{x:.2f}'") == "'3.14'"
     assert result_of("width = 6\nf'{42:{width}d}'") == "'    42'"
     assert result_of("f'{1 + 2} and {sorted([2, 1])}'") == "'3 and [1, 2]'"
@@ -367,9 +367,9 @@ def test_safe_builtins():
 
 
 def test_safe_methods():
-    assert result_of("'  Hello Nova '.strip().lower()") == "'hello nova'"
+    assert result_of("'  Hello Vax '.strip().lower()") == "'hello vax'"
     assert result_of("'a,b,c'.split(sep=',', maxsplit=1)") == "['a', 'b,c']"
-    assert result_of("'nova-executor'.removeprefix('nova-')") == "'executor'"
+    assert result_of("'vax-executor'.removeprefix('vax-')") == "'executor'"
     assert result_of("'a=b'.partition('=')") == "('a', '=', 'b')"
     assert result_of("('abc123'.isalnum(), '123'.isdigit(), ' '.isspace())") \
         == "(True, True, True)"
@@ -560,7 +560,7 @@ def test_result_and_output_shapes():
 
 
 def test_sandbox_limits_and_validation_without_running():
-    from nova_api.services.sandbox import sandbox_limits, validate_sandbox_code
+    from vax_api.services.sandbox import sandbox_limits, validate_sandbox_code
 
     limits = sandbox_limits()
     assert limits["imports_allowed"] is False
@@ -576,7 +576,7 @@ def test_sandbox_limits_and_validation_without_running():
 
 
 def test_analyze_reports_structure_without_running():
-    from nova_api.services.sandbox import analyze_sandbox_code
+    from vax_api.services.sandbox import analyze_sandbox_code
 
     code = (
         "def square(n):\n    return n * n\n"
@@ -603,7 +603,7 @@ def test_analyze_reports_structure_without_running():
 
 
 def test_analyze_warnings_and_invalid_code():
-    from nova_api.services.sandbox import analyze_sandbox_code
+    from vax_api.services.sandbox import analyze_sandbox_code
 
     recursive = analyze_sandbox_code(
         "def fact(n):\n    return 1 if n <= 1 else n * fact(n - 1)")
@@ -631,7 +631,7 @@ def test_analyze_warnings_and_invalid_code():
 
 
 def test_analyze_complexity_grows_with_code():
-    from nova_api.services.sandbox import analyze_sandbox_code
+    from vax_api.services.sandbox import analyze_sandbox_code
 
     small = analyze_sandbox_code("x = 1")
     bigger = analyze_sandbox_code(
@@ -643,7 +643,7 @@ def test_analyze_complexity_grows_with_code():
 
 
 def test_sandbox_batch_isolation_and_summary():
-    from nova_api.services.sandbox import run_sandbox_batch
+    from vax_api.services.sandbox import run_sandbox_batch
 
     outcome = run_sandbox_batch([
         "x = 41\nx + 1",          # defines x in its own interpreter
@@ -666,7 +666,7 @@ def test_sandbox_batch_isolation_and_summary():
 
 
 def test_sandbox_batch_stop_on_error_and_caps():
-    from nova_api.services.sandbox import run_sandbox_batch
+    from vax_api.services.sandbox import run_sandbox_batch
 
     stopped = run_sandbox_batch(["1 // 0", "print('never')"],
                                 stop_on_error=True)
@@ -682,7 +682,7 @@ def test_sandbox_batch_stop_on_error_and_caps():
 
 
 def test_sandbox_capabilities_match_enforcement():
-    from nova_api.services.sandbox import sandbox_capabilities
+    from vax_api.services.sandbox import sandbox_capabilities
 
     capabilities = sandbox_capabilities()
     assert "len" in capabilities["builtins"]
@@ -706,7 +706,7 @@ def test_sandbox_capabilities_match_enforcement():
 
 
 def test_validate_sandbox_code_enriched_report():
-    from nova_api.services.sandbox import validate_sandbox_code
+    from vax_api.services.sandbox import validate_sandbox_code
 
     report = validate_sandbox_code(
         "def double(n):\n    return n * 2\nprint(double(21))")

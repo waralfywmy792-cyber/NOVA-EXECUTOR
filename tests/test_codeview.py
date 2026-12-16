@@ -9,10 +9,10 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from nova_api.config import settings
-from nova_api.db import initialize_database
-from nova_api.main import app
-from nova_api.services import codeview as svc
+from vax_api.config import settings
+from vax_api.db import initialize_database
+from vax_api.main import app
+from vax_api.services import codeview as svc
 
 settings.auth_secret = "test-only-secret-that-is-long-enough-123456"
 initialize_database()
@@ -22,7 +22,7 @@ client = TestClient(app)
 def _headers():
     response = client.post("/v1/auth/register", json={
         "email": f"{uuid4().hex}@example.com",
-        "password": "NOVA-test-password-2026!",
+        "password": "VAX-test-password-2026!",
     })
     assert response.status_code == 201
     return {"Authorization": "Bearer " + response.json()["access_token"]}
@@ -31,15 +31,15 @@ def _headers():
 def test_list_and_view_safe_file_with_line_numbers():
     headers = _headers()
     listing = client.get("/v1/codeview/files",
-                         params={"prefix": "nova_api/services"},
+                         params={"prefix": "vax_api/services"},
                          headers=headers)
     assert listing.status_code == 200
     paths = [item["path"] for item in listing.json()["files"]]
-    assert "nova_api/services/codeview.py" in paths
+    assert "vax_api/services/codeview.py" in paths
     assert listing.json()["read_only"] is True
 
     view = client.get("/v1/codeview/file",
-                      params={"path": "nova_api/services/codeview.py",
+                      params={"path": "vax_api/services/codeview.py",
                               "max_lines": 5},
                       headers=headers)
     assert view.status_code == 200
@@ -53,14 +53,14 @@ def test_list_and_view_safe_file_with_line_numbers():
 def test_escape_and_sensitive_paths_are_refused():
     headers = _headers()
     for bad in ("../etc/passwd", "/etc/passwd", ".env",
-                ".env.example", "nova.db", ".git/config",
-                "nova_api/services/../../nova.db",
+                ".env.example", "vax.db", ".git/config",
+                "vax_api/services/../../vax.db",
                 "web/../../etc/passwd"):
         response = client.get("/v1/codeview/file",
                               params={"path": bad}, headers=headers)
         assert response.status_code == 403, bad
     with pytest.raises(svc.CodeViewError):
-        svc.view_file("nova_api/secret_keys.py")
+        svc.view_file("vax_api/secret_keys.py")
     with pytest.raises(svc.CodeViewError):
         svc.list_files("../")
 
@@ -74,9 +74,9 @@ def test_search_hits_are_redacted():
     assert result.json()["read_only"] is True
     # A training-lab secret planted in a test string never comes back:
     # searching the training-lab password finds only masked text.
-    hits = svc.search("NOVA-test-" + "password")
+    hits = svc.search("VAX-test-" + "password")
     for hit in hits["hits"]:
-        assert "NOVA-test-" + "password-2026" not in hit["text"]
+        assert "VAX-test-" + "password-2026" not in hit["text"]
 
 
 def test_no_write_endpoints_exist():
@@ -102,7 +102,7 @@ def test_mobile_automation_deploy_files_exist_and_are_safe():
     root = Path(__file__).resolve().parent.parent
     expected = [
         "mobile/pubspec.yaml", "mobile/lib/main.dart",
-        "mobile/lib/nova_client.dart", "mobile/test/nova_client_test.dart",
+        "mobile/lib/vax_client.dart", "mobile/test/vax_client_test.dart",
         "mobile/README.md", "scripts/run-local.sh", "scripts/check.sh",
         "scripts/backup-local.sh", "deploy/docker-compose.yml",
         "docs/MOBILE_AUTOMATION_DEPLOY.md",
@@ -111,12 +111,12 @@ def test_mobile_automation_deploy_files_exist_and_are_safe():
         path = root / relative
         assert path.is_file(), relative
         assert len(path.read_text().splitlines()) <= 800, relative
-    client_dart = (root / "mobile/lib/nova_client.dart").read_text()
-    for endpoint in ("/v1/auth/register", "/v1/vorx/systems",
+    client_dart = (root / "mobile/lib/vax_client.dart").read_text()
+    for endpoint in ("/v1/auth/register", "/v1/vax/systems",
                      "/v1/radar/status", "/v1/quickreply/reply"):
         assert endpoint in client_dart
     compose = (root / "deploy/docker-compose.yml").read_text()
-    assert "${NOVA_AUTH_SECRET:?" in compose
+    assert "${VAX_AUTH_SECRET:?" in compose
     assert "sk-" not in compose
     for script in ("run-local.sh", "check.sh", "backup-local.sh"):
         text = (root / "scripts" / script).read_text()

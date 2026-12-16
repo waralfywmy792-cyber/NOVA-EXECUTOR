@@ -6,11 +6,11 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from nova_api.config import settings
-from nova_api.db import SessionLocal, initialize_database
-from nova_api.main import app
-from nova_api.models import MemoryEntry, User
-from nova_api.services.memory import (
+from vax_api.config import settings
+from vax_api.db import SessionLocal, initialize_database
+from vax_api.main import app
+from vax_api.models import MemoryEntry, User
+from vax_api.services.memory import (
     classify_memory,
     context_block,
     detect_language,
@@ -28,7 +28,7 @@ def _register():
     email = f"{uuid4().hex}@example.com"
     response = client.post("/v1/auth/register", json={
         "email": email,
-        "password": "NOVA-test-password-2026!",
+        "password": "VAX-test-password-2026!",
     })
     assert response.status_code == 201
     return {"Authorization": "Bearer " + response.json()["access_token"]}, email
@@ -516,7 +516,7 @@ def test_bulk_create_skip_duplicates_and_partial_errors():
         "items": [
             {"title": "هدف السنة",
              "content": "عايز أتعلم إيطالي وروسي وأتكلم بطلاقة قبل نهاية السنة"},
-            {"title": "مشروع جديد", "content": "بناء NOVA على مراحل"},
+            {"title": "مشروع جديد", "content": "بناء VAX على مراحل"},
             {"title": " ", "content": "عنوان فاضي"},
         ]})
     assert response.status_code == 201, response.text
@@ -573,7 +573,7 @@ def _stub_chat(monkeypatch, reply="رد جاهز", capture=None):
                             "system_prompt": system_prompt})
         return reply
     monkeypatch.setattr(settings, "ai_provider", "openai")
-    monkeypatch.setattr("nova_api.routes.chat.generate_reply", stub_reply)
+    monkeypatch.setattr("vax_api.routes.chat.generate_reply", stub_reply)
     return stub_reply
 
 def test_chat_derives_title_and_reports_context(monkeypatch):
@@ -603,23 +603,23 @@ def test_chat_memory_injection_can_be_disabled(monkeypatch):
     capture = []
     _stub_chat(monkeypatch, capture=capture)
     headers = _headers()
-    _create(headers, "هدف صابر", "بيبني NOVA EXECUTOR على مراحل",
+    _create(headers, "هدف صابر", "بيبني VAX على مراحل",
             importance=5, pinned=True)
     client.post("/v1/chat", headers=headers, json={
-        "messages": [{"role": "user", "content": "إيه هدف مشروع NOVA؟"}]})
+        "messages": [{"role": "user", "content": "إيه هدف مشروع VAX؟"}]})
     assert "هدف صابر" in capture[-1]["system_prompt"]
     response = client.post("/v1/chat", headers=headers, json={
         "include_memory": False,
-        "messages": [{"role": "user", "content": "إيه هدف مشروع NOVA؟"}]})
+        "messages": [{"role": "user", "content": "إيه هدف مشروع VAX؟"}]})
     assert capture[-1]["system_prompt"] is None
     assert response.json()["context"]["memory_included"] is False
     client.post("/v1/chat", headers=headers, json={
         "memory_limit": 0,
-        "messages": [{"role": "user", "content": "إيه هدف مشروع NOVA؟"}]})
+        "messages": [{"role": "user", "content": "إيه هدف مشروع VAX؟"}]})
     assert capture[-1]["system_prompt"] is None
 
 def test_chat_summarizes_long_stored_history(monkeypatch):
-    from nova_api.models import ChatMessage, Conversation
+    from vax_api.models import ChatMessage, Conversation
     capture = []
     _stub_chat(monkeypatch, capture=capture)
     headers, email = _register()
@@ -690,7 +690,7 @@ def test_chat_client_history_opt_in_and_validation(monkeypatch):
     assert bad_window.status_code == 422
 
 def test_chat_provider_error_headers(monkeypatch):
-    from nova_api.services.llm import (
+    from vax_api.services.llm import (
         AIProviderNotConfigured, AIProviderRateLimitError)
     headers = _headers()
 
@@ -701,23 +701,23 @@ def test_chat_provider_error_headers(monkeypatch):
             retry_after=9)
 
     monkeypatch.setattr(settings, "ai_provider", "openai")
-    monkeypatch.setattr("nova_api.routes.chat.generate_reply", rate_limited)
+    monkeypatch.setattr("vax_api.routes.chat.generate_reply", rate_limited)
     response = client.post("/v1/chat", headers=headers, json={
         "messages": [{"role": "user", "content": "سؤال"}]})
     assert response.status_code == 502  # historical mapping preserved
-    assert response.headers["x-nova-error-category"] == "rate_limit"
-    assert response.headers["x-nova-error-retryable"] == "true"
+    assert response.headers["x-vax-error-category"] == "rate_limit"
+    assert response.headers["x-vax-error-retryable"] == "true"
     assert response.headers["retry-after"] == "9"
 
     async def not_configured(messages, api_key=None, system_prompt=None):
         raise AIProviderNotConfigured("No AI provider key is configured.")
 
-    monkeypatch.setattr("nova_api.routes.chat.generate_reply", not_configured)
+    monkeypatch.setattr("vax_api.routes.chat.generate_reply", not_configured)
     response = client.post("/v1/chat", headers=headers, json={
         "messages": [{"role": "user", "content": "سؤال"}]})
     assert response.status_code == 503
-    assert response.headers["x-nova-error-category"] == "not_configured"
-    assert response.headers["x-nova-error-retryable"] == "false"
+    assert response.headers["x-vax-error-category"] == "not_configured"
+    assert response.headers["x-vax-error-retryable"] == "false"
 
 def test_conversation_management_and_search(monkeypatch):
     _stub_chat(monkeypatch)

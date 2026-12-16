@@ -5,11 +5,11 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from nova_api.config import settings
-from nova_api.db import initialize_database
-from nova_api.main import app
-from nova_api.services.lab_company import scan_lab_company
-from nova_api.services.training_labs import scan_all_training_labs
+from vax_api.config import settings
+from vax_api.db import initialize_database
+from vax_api.main import app
+from vax_api.services.lab_company import scan_lab_company
+from vax_api.services.training_labs import scan_all_training_labs
 
 settings.auth_secret = "test-only-secret-that-is-long-enough-123456"
 initialize_database()
@@ -21,7 +21,7 @@ TRAINING_BANNER = "ده فحص تدريب، في مختبر تدريب، مش ف
 def _headers():
     response = client.post("/v1/auth/register", json={
         "email": f"{uuid4().hex}@example.com",
-        "password": "NOVA-test-password-2026!",
+        "password": "VAX-test-password-2026!",
     })
     assert response.status_code == 201
     return {"Authorization": "Bearer " + response.json()["access_token"]}
@@ -150,7 +150,7 @@ def test_real_mode_is_default_and_homepage_is_real_scan_first():
     assert modes["real"]["is_default"] is True
     assert modes["training"]["is_default"] is False
     html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
-    assert "<title>VORX - افحص موقعك!</title>" in html
+    assert "<title>VAX - افحص موقعك!</title>" in html
     assert "ادخل اسم الموقع، وافحص!" in html
     assert 'id="real-scan-form"' in html
     assert "جرب في مختبر تدريب" in html
@@ -164,9 +164,9 @@ def test_real_mode_is_default_and_homepage_is_real_scan_first():
 
 def test_real_passive_scan_requires_permission_then_scans_headers():
     import httpx
-    from nova_api.db import SessionLocal
-    from nova_api.models import User
-    from nova_api.services import scan_modes as svc
+    from vax_api.db import SessionLocal
+    from vax_api.models import User
+    from vax_api.services import scan_modes as svc
     from sqlalchemy import select
 
     headers = _headers()

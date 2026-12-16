@@ -5,17 +5,17 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from nova_api.config import settings
-from nova_api.db import SessionLocal, initialize_database
-from nova_api.main import app
-from nova_api.models import AccountToken, User
-from nova_api.routes import auth as auth_routes
+from vax_api.config import settings
+from vax_api.db import SessionLocal, initialize_database
+from vax_api.main import app
+from vax_api.models import AccountToken, User
+from vax_api.routes import auth as auth_routes
 
 settings.auth_secret = "test-only-secret-that-is-long-enough-123456"
 initialize_database()
 client = TestClient(app)
 
-PASSWORD = "NOVA-test-password-2026!"
+PASSWORD = "VAX-test-password-2026!"
 
 
 def _register(password=PASSWORD):
@@ -59,12 +59,12 @@ def test_password_reset_single_use_and_signs_out_sessions(monkeypatch):
         assert raw not in row.token_hash and len(row.token_hash) == 64
 
     confirmed = client.post("/v1/auth/password-reset/confirm", json={
-        "token": raw, "new_password": "NOVA-new-password-2026!",
+        "token": raw, "new_password": "VAX-new-password-2026!",
     })
     assert confirmed.status_code == 204
     # Single use.
     assert client.post("/v1/auth/password-reset/confirm", json={
-        "token": raw, "new_password": "NOVA-other-password-2026!",
+        "token": raw, "new_password": "VAX-other-password-2026!",
     }).status_code == 400
     # Old session invalidated, old password dead, new password works.
     assert client.get("/v1/tasks", headers=_headers(old_token)).status_code == 401
@@ -72,7 +72,7 @@ def test_password_reset_single_use_and_signs_out_sessions(monkeypatch):
         "email": email, "password": PASSWORD,
     }).status_code == 401
     assert client.post("/v1/auth/login", json={
-        "email": email, "password": "NOVA-new-password-2026!",
+        "email": email, "password": "VAX-new-password-2026!",
     }).status_code == 200
 
 
@@ -101,7 +101,7 @@ def test_expired_reset_token_is_refused(monkeypatch):
         db.commit()
     assert client.post("/v1/auth/password-reset/confirm", json={
         "token": sent["password_reset"],
-        "new_password": "NOVA-new-password-2026!",
+        "new_password": "VAX-new-password-2026!",
     }).status_code == 400
 
 
@@ -165,18 +165,18 @@ def test_long_term_memory_is_injected_into_chat(monkeypatch):
         return "noted"
 
     monkeypatch.setattr(settings, "ai_provider", "openai")
-    monkeypatch.setattr("nova_api.routes.chat.generate_reply", stub_reply)
+    monkeypatch.setattr("vax_api.routes.chat.generate_reply", stub_reply)
     _, token = _register()
     created = client.post("/v1/memory", headers=_headers(token), json={
         "title": "هدف صابر",
-        "content": "صابر يبني NOVA EXECUTOR ويريد 100 ملف كحد أقصى",
-        "tags": ["nova"],
+        "content": "صابر يبني VAX ويريد 100 ملف كحد أقصى",
+        "tags": ["vax"],
         "importance": 5,
         "pinned": True,
     })
     assert created.status_code in {200, 201}, created.text
     response = client.post("/v1/chat", headers=_headers(token), json={
-        "messages": [{"role": "user", "content": "ما هدف مشروع NOVA؟"}],
+        "messages": [{"role": "user", "content": "ما هدف مشروع VAX؟"}],
     })
     assert response.status_code == 200, response.text
     assert "هدف صابر" in captured["system_prompt"]
@@ -185,7 +185,7 @@ def test_long_term_memory_is_injected_into_chat(monkeypatch):
 
 # --- Weak reset choices, email templates, delivery payload -----------------
 
-from nova_api.services import email as email_service
+from vax_api.services import email as email_service
 
 
 def test_weak_new_password_does_not_burn_reset_token(monkeypatch):
@@ -199,18 +199,18 @@ def test_weak_new_password_does_not_burn_reset_token(monkeypatch):
     # The same link still works with a strong password.
     strong = client.post("/v1/auth/password-reset/confirm", json={
         "token": sent["password_reset"],
-        "new_password": "NOVA-stronger-password-2026!",
+        "new_password": "VAX-stronger-password-2026!",
     })
     assert strong.status_code == 204
     assert client.post("/v1/auth/login", json={
-        "email": email, "password": "NOVA-stronger-password-2026!",
+        "email": email, "password": "VAX-stronger-password-2026!",
     }).status_code == 200
 
 
 def test_account_email_templates_are_bilingual_and_escaped():
     link = "https://example.com/?reset_token=abc&next=<script>"
     rendered = email_service.render_account_email("password_reset", link)
-    assert "Reset your NOVA EXECUTOR password" in rendered["subject"]
+    assert "Reset your VAX password" in rendered["subject"]
     assert "إعادة تعيين" in rendered["text"]
     assert "works once" in rendered["text"]
     assert "<script>" not in rendered["html"]
@@ -258,7 +258,7 @@ def test_delivery_sends_text_and_html_via_provider(monkeypatch):
     monkeypatch.setattr(email_service.httpx, "post", stub_post)
     monkeypatch.setattr(settings, "email_provider", "resend")
     monkeypatch.setattr(settings, "email_api_key", "test-provider-key")
-    monkeypatch.setattr(settings, "email_from", "NOVA <no-reply@example.com>")
+    monkeypatch.setattr(settings, "email_from", "VAX <no-reply@example.com>")
     try:
         status_text = email_service.deliver_account_token(
             "owner@example.com", "password_reset", "raw-token-value")
@@ -282,7 +282,7 @@ def test_delivery_sends_text_and_html_via_provider(monkeypatch):
 def test_delivery_rejects_bad_recipient_before_provider(monkeypatch):
     monkeypatch.setattr(settings, "email_provider", "resend")
     monkeypatch.setattr(settings, "email_api_key", "test-provider-key")
-    monkeypatch.setattr(settings, "email_from", "NOVA <no-reply@example.com>")
+    monkeypatch.setattr(settings, "email_from", "VAX <no-reply@example.com>")
     try:
         try:
             email_service.deliver_account_token(
@@ -308,7 +308,7 @@ def test_sessions_of_other_user_are_never_listed():
 
 
 def test_email_catalog_preview_and_recipient_validation():
-    from nova_api.services import email as email_service
+    from vax_api.services import email as email_service
 
     catalog = email_service.email_template_catalog()
     purposes = {row["purpose"] for row in catalog["security_notices"]}
@@ -342,7 +342,7 @@ def test_email_catalog_preview_and_recipient_validation():
 
 
 def test_account_profile_and_revoke_stale_sessions_isolated():
-    from nova_api.models import UserSession
+    from vax_api.models import UserSession
 
     email, token = _register()
     profile = client.get("/v1/auth/account", headers=_headers(token))

@@ -5,11 +5,11 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from nova_api.config import settings
-from nova_api.db import SessionLocal, initialize_database
-from nova_api.main import app
-from nova_api.models import Task, User
-from nova_api.services import radar as svc
+from vax_api.config import settings
+from vax_api.db import SessionLocal, initialize_database
+from vax_api.main import app
+from vax_api.models import Task, User
+from vax_api.services import radar as svc
 
 settings.auth_secret = "test-only-secret-that-is-long-enough-123456"
 initialize_database()
@@ -19,7 +19,7 @@ client = TestClient(app)
 def _register():
     response = client.post("/v1/auth/register", json={
         "email": f"{uuid4().hex}@example.com",
-        "password": "NOVA-test-password-2026!",
+        "password": "VAX-test-password-2026!",
     })
     assert response.status_code == 201
     return response.json()["access_token"]

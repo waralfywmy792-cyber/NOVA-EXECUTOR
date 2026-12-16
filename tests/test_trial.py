@@ -10,11 +10,11 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from nova_api.config import settings
-from nova_api.db import SessionLocal, initialize_database
-from nova_api.main import app
-from nova_api.models import Notification, User
-from nova_api.services import trial as svc
+from vax_api.config import settings
+from vax_api.db import SessionLocal, initialize_database
+from vax_api.main import app
+from vax_api.models import Notification, User
+from vax_api.services import trial as svc
 
 settings.auth_secret = "test-only-secret-that-is-long-enough-123456"
 initialize_database()
@@ -26,7 +26,7 @@ def _account():
     email = f"{uuid4().hex}@example.com"
     response = client.post("/v1/auth/register", json={
         "email": email,
-        "password": "NOVA-test-password-2026!",
+        "password": "VAX-test-password-2026!",
     })
     assert response.status_code == 201
     headers = {"Authorization": "Bearer " + response.json()["access_token"]}
@@ -103,7 +103,7 @@ def test_activation_code_is_one_time_and_never_stored_plain():
     assert issued.status_code == 201
     code = issued.json()["code"]
     wrong = client.post("/v1/trial/activate",
-                        json={"code": "NOVA-0000-0000-0000"},
+                        json={"code": "VAX-0000-0000-0000"},
                         headers=headers)
     assert wrong.status_code == 422
     done = client.post("/v1/trial/activate", json={"code": code},

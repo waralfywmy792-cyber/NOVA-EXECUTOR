@@ -11,14 +11,14 @@ def read(name: str) -> str:
 def test_api_image_uses_platform_port_and_non_root():
     dockerfile = read("Dockerfile")
     assert "${PORT:-8000}" in dockerfile
-    assert "USER nova" in dockerfile
+    assert "USER vax" in dockerfile
     assert "/ready" in dockerfile
 
 
 def test_worker_image_is_separate_and_non_root():
     dockerfile = read("Dockerfile.worker")
-    assert "nova_api.worker" in dockerfile
-    assert "USER nova" in dockerfile
+    assert "vax_api.worker" in dockerfile
+    assert "USER vax" in dockerfile
 
 
 def test_compose_wires_api_worker_and_healthy_db():
@@ -53,9 +53,9 @@ def test_env_file_is_ignored_everywhere():
 
 def test_render_blueprint_declares_all_services():
     blueprint = read("render.yaml")
-    assert "nova-executor-api" in blueprint
-    assert "nova-executor-worker" in blueprint
-    assert "nova-executor-db" in blueprint
+    assert "vax-executor-api" in blueprint
+    assert "vax-executor-worker" in blueprint
+    assert "vax-executor-db" in blueprint
     assert "healthCheckPath: /ready" in blueprint
     assert "sync: false" in blueprint  # secrets prompted, never committed
 
@@ -63,5 +63,5 @@ def test_render_blueprint_declares_all_services():
 def test_arabic_deploy_guide_covers_phone_flow():
     guide = read("docs/DEPLOY_AR.md")
     for needle in ("Railway", "Render", "docker compose", "smoke.sh",
-                   "NOVA_AUTH_SECRET", "الموبايل"):
+                   "VAX_AUTH_SECRET", "الموبايل"):
         assert needle in guide

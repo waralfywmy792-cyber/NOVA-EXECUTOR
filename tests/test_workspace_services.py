@@ -3,9 +3,9 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from nova_api.config import settings
-from nova_api.db import initialize_database
-from nova_api.main import app
+from vax_api.config import settings
+from vax_api.db import initialize_database
+from vax_api.main import app
 
 settings.auth_secret = "test-only-secret-that-is-long-enough-123456"
 initialize_database()
@@ -14,7 +14,7 @@ client = TestClient(app)
 def _headers():
     response = client.post("/v1/auth/register", json={
         "email": f"{uuid4().hex}@example.com",
-        "password": "NOVA-test-password-2026!",
+        "password": "VAX-test-password-2026!",
     })
     assert response.status_code == 201
     return {"Authorization": "Bearer " + response.json()["access_token"]}
@@ -62,7 +62,7 @@ def test_notifications_flow_and_isolation():
 def test_export_import_round_trip_without_secrets():
     headers = _headers()
     client.post("/v1/memory", json={
-        "title": "هدف صابر", "content": "100 ملف و40 ألف سطر", "tags": ["nova"],
+        "title": "هدف صابر", "content": "100 ملف و40 ألف سطر", "tags": ["vax"],
     }, headers=headers)
     exported = client.get("/v1/data/export", headers=headers).json()
     assert exported["export_version"] == 1
@@ -134,7 +134,7 @@ def test_preference_schema_reset_and_diff():
 def test_import_validation_and_export_summary():
     headers = _headers()
     client.post("/v1/memory", json={
-        "title": "خطة", "content": "أربعين ألف سطر", "tags": ["nova"],
+        "title": "خطة", "content": "أربعين ألف سطر", "tags": ["vax"],
     }, headers=headers)
     summary = client.get("/v1/data/export/summary", headers=headers).json()
     assert summary["memories"] >= 1
@@ -189,9 +189,9 @@ def test_plan_risk_fields_and_dispatch_stats():
 
     from sqlalchemy import select
 
-    from nova_api.db import SessionLocal
-    from nova_api.models import User
-    from nova_api.services.dispatch import dispatch_stats
+    from vax_api.db import SessionLocal
+    from vax_api.models import User
+    from vax_api.services.dispatch import dispatch_stats
 
     with SessionLocal() as db:
         user = db.scalars(select(User).order_by(User.created_at.desc())).first()
@@ -201,21 +201,21 @@ def test_plan_risk_fields_and_dispatch_stats():
     assert 0 <= stats["average_progress_percent"] <= 100
 
 def test_database_health_and_production_warnings_shape():
-    from nova_api.config import production_warnings
-    from nova_api.db import database_health
+    from vax_api.config import production_warnings
+    from vax_api.db import database_health
 
     health = database_health()
     assert health["status"] == "connected"
     assert health["table_count"] >= 1
-    assert "nova_users" in health["tables"]
+    assert "vax_users" in health["tables"]
 
     warnings = production_warnings()
     assert isinstance(warnings, list)
     assert all(isinstance(item, str) for item in warnings)
 
 def test_orchestrator_intake_risk_and_cancel():
-    from nova_api.schemas.tasks import TaskCreate, TaskStatus
-    from nova_api.services.orchestrator import Orchestrator
+    from vax_api.schemas.tasks import TaskCreate, TaskStatus
+    from vax_api.services.orchestrator import Orchestrator
 
     intake = Orchestrator()
     safe = intake.submit(TaskCreate(instruction="summarize the report"))
@@ -232,24 +232,24 @@ def test_orchestrator_intake_risk_and_cancel():
     assert len(intake.list_tasks(TaskStatus.REJECTED)) == 1
 
 def test_request_id_and_timing_headers():
-    response = client.get("/health", headers={"X-Request-ID": "nova-test-123"})
+    response = client.get("/health", headers={"X-Request-ID": "vax-test-123"})
     assert response.status_code == 200
-    assert response.headers["x-request-id"] == "nova-test-123"
+    assert response.headers["x-request-id"] == "vax-test-123"
     assert float(response.headers["x-response-time-ms"]) >= 0
 
 def test_model_inventory_lists_core_tables():
-    from nova_api.models import model_inventory
+    from vax_api.models import model_inventory
 
     inventory = {entry["table"]: entry for entry in model_inventory()}
-    assert "nova_users" in inventory
-    assert "email" in inventory["nova_users"]["columns"]
-    assert inventory["nova_users"]["primary_key"] == ["id"]
+    assert "vax_users" in inventory
+    assert "email" in inventory["vax_users"]["columns"]
+    assert inventory["vax_users"]["primary_key"] == ["id"]
 
 def test_api_info_is_public_and_secret_free():
     response = client.get("/api-info")
     assert response.status_code == 200
     data = response.json()
-    assert data["service"] == "NOVA EXECUTOR"
+    assert data["service"] == "VAX"
     assert data["tools"] > 0
     assert data["approval_gated_tools"] >= 2
     assert "secret" not in str(data).lower()
@@ -295,9 +295,9 @@ def test_notification_bulk_unread_digest_purge_and_validation():
 def test_notification_dedupe_window():
     from sqlalchemy import select
 
-    from nova_api.db import SessionLocal
-    from nova_api.models import User
-    from nova_api.services.notifications import notify
+    from vax_api.db import SessionLocal
+    from vax_api.models import User
+    from vax_api.services.notifications import notify
 
     headers = _headers()
     client.put("/v1/preferences", json={"values": {"theme": "light"}},
@@ -376,7 +376,7 @@ def test_metrics_activity_health_and_runtime_detail():
 def test_export_sections_checksum_csv_markdown_and_conversation_import():
     headers = _headers()
     client.post("/v1/memory", headers=headers, json={
-        "title": "هدف", "content": "أربعون ألف سطر", "tags": ["nova"]})
+        "title": "هدف", "content": "أربعون ألف سطر", "tags": ["vax"]})
     client.post("/v1/tasks", headers=headers,
                 json={"instruction": "Summarize the export report"})
     client.post("/v1/conversations", headers=headers,
@@ -413,7 +413,7 @@ def test_export_sections_checksum_csv_markdown_and_conversation_import():
     assert client.get("/v1/data/export.csv?section=bogus",
                       headers=headers).status_code == 422
     markdown = client.get("/v1/data/export.md", headers=headers)
-    assert markdown.text.startswith("# NOVA workspace export")
+    assert markdown.text.startswith("# VAX workspace export")
     assert "Checksum:" in markdown.text
 
     other = _headers()
@@ -431,13 +431,13 @@ def test_export_sections_checksum_csv_markdown_and_conversation_import():
     assert "محادثة للتصدير" in titles
 import pytest
 
-from nova_api.routes.metrics import (
+from vax_api.routes.metrics import (
     _activity_summary,
     _compare_periods,
     _health_score,
 )
-from nova_api.services import preferences as prefs_svc
-from nova_api.services.tools import ToolError, run_tool
+from vax_api.services import preferences as prefs_svc
+from vax_api.services.tools import ToolError, run_tool
 
 
 def out(name, args):
@@ -492,7 +492,7 @@ def test_locale_and_data_shaping_tools():
 def test_tools_chain_pipelines_outputs_and_gates_approval():
     headers = _headers()
     chained = client.post("/v1/tools/chain", headers=headers, json={ "steps": [
-            {"name": "extract_keywords", "args": {"text": "nova nova executor code code"}},
+            {"name": "extract_keywords", "args": {"text": "vax vax code code"}},
             {"name": "descriptive_stats", "args": {"numbers": [1, 2, 3, 4]}},
             {"name": "calc", "args": {"expression": "6*7"}},
         ]})
@@ -571,14 +571,14 @@ def test_tools_benchmark_and_audit_summary():
 def test_metrics_insights_runtime_latency_and_workspace():
     headers = _headers()
     client.post("/v1/memory", headers=headers, json={
-        "title": "هدف", "content": "أربعون ألف سطر", "tags": ["nova"],
+        "title": "هدف", "content": "أربعون ألف سطر", "tags": ["vax"],
         "importance": 5, "pinned": True})
     client.post("/v1/memory", headers=headers, json={
-        "title": "ملاحظة", "content": "اختبار", "tags": ["nova", "tests"]})
+        "title": "ملاحظة", "content": "اختبار", "tags": ["vax", "tests"]})
     client.post("/v1/tasks", headers=headers, json={"instruction": "Summarize the metrics report"})
     insights = client.get("/v1/metrics/insights", headers=headers).json()["insights"]
     assert insights["memories"]["total"] >= 2 and insights["memories"]["pinned"] >= 1
-    assert insights["memories"]["top_tags"][0] == {"tag": "nova", "count": 2}
+    assert insights["memories"]["top_tags"][0] == {"tag": "vax", "count": 2}
     assert insights["tasks"]["total"] >= 1 and "by_risk" in insights["tasks"]
     assert insights["activity_trend"]["direction"] in ( "up", "down", "flat")
     runtime = client.get("/v1/metrics/runtime", headers=headers).json()
@@ -589,7 +589,7 @@ def test_metrics_insights_runtime_latency_and_workspace():
     assert latency["latency"]["samples"] > 0 and latency["reading"]
     workspace = client.get("/v1/metrics/workspace", headers=headers).json()
     assert workspace["totals"]["memories"] >= 2
-    assert workspace["top_memory_tags"][0]["tag"] == "nova"
+    assert workspace["top_memory_tags"][0]["tag"] == "vax"
     assert client.get("/v1/metrics/insights").status_code == 401
 def test_metrics_activity_summary_compare_and_csv():
     headers = _headers()
@@ -702,7 +702,7 @@ def test_preference_single_update_reset_locale_defaults_download():
     assert applied["preferences"]["first_day_of_week"] == "saturday"
     download = client.get("/v1/preferences/export/download", headers=headers)
     assert download.status_code == 200
-    assert "nova-preferences.json" in \
+    assert "vax-preferences.json" in \
         download.headers["content-disposition"]
     assert download.json()["profile_version"] == 1
     preview = client.post("/v1/preferences/import/preview", headers=headers, json={
@@ -731,10 +731,10 @@ def test_preference_service_analytics_units():
 def test_data_analytics_sections_analyze_and_plan():
     headers = _headers()
     client.post("/v1/memory", headers=headers, json={
-        "title": "هدف", "content": "أربعون ألف سطر", "tags": ["nova"],
+        "title": "هدف", "content": "أربعون ألف سطر", "tags": ["vax"],
         "importance": 5, "pinned": True})
     analytics = client.get("/v1/data/export/analytics", headers=headers).json()
-    assert analytics["counts"]["memories"] >= 1 and analytics["top_tags"][0]["tag"] == "nova"
+    assert analytics["counts"]["memories"] >= 1 and analytics["top_tags"][0]["tag"] == "vax"
     assert analytics["contains_secrets"] is False and analytics["checksum_valid"] is True
     sections = client.get("/v1/data/sections", headers=headers).json()
     assert "memories" in sections["sections"] and sections["import_caps"]["memories"] == 200
@@ -774,7 +774,7 @@ def test_data_checksum_download_and_preview():
     assert bare["valid"] is None and bare["checksum_present"] is False
     download = client.get("/v1/data/export/download", headers=headers)
     assert download.status_code == 200
-    assert "nova-workspace.json" in download.headers["content-disposition"]
+    assert "vax-workspace.json" in download.headers["content-disposition"]
     assert download.json()["checksum"]
     preview = client.post("/v1/data/export/preview", headers=headers,
                           json={"sections": ["memories"]}).json()

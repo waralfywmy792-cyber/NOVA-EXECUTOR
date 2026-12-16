@@ -1,5 +1,5 @@
 """Training-lab fixtures: passive local scans, honest misses."""
-from nova_api.services import training_labs
+from vax_api.services import training_labs
 
 
 def test_all_labs_scan_locally_with_honest_counts():
