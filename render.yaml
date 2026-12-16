@@ -1,0 +1,61 @@
+# Render Blueprint for a trial deployment of NOVA EXECUTOR.
+# Create it from the Render dashboard (New > Blueprint) pointing at this
+# repository/branch. Secret values are entered in Render, never committed:
+# sync:false means Render prompts for them. See docs/DEPLOY_AR.md.
+services:
+  - type: web
+    name: nova-executor-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /ready
+    envVars:
+      - key: NOVA_ENVIRONMENT
+        value: production
+      - key: NOVA_DATABASE_URL
+        fromDatabase:
+          name: nova-executor-db
+          property: connectionString
+      - key: NOVA_AUTH_SECRET
+        generateValue: true
+      - key: NOVA_VAULT_ENCRYPTION_KEY
+        sync: false
+      - key: NOVA_VORX_SECRET_KEY
+        generateValue: true
+      - key: NOVA_AI_PROVIDER
+        value: none
+      - key: NOVA_AI_API_KEY
+        sync: false
+      - key: NOVA_INTEGRATION_ALLOWED_HOSTS
+        sync: false
+      - key: NOVA_APP_BASE_URL
+        sync: false
+
+  - type: worker
+    name: nova-executor-worker
+    runtime: docker
+    dockerfilePath: ./Dockerfile.worker
+    plan: starter
+    envVars:
+      - key: NOVA_ENVIRONMENT
+        value: production
+      - key: NOVA_DATABASE_URL
+        fromDatabase:
+          name: nova-executor-db
+          property: connectionString
+      - key: NOVA_AUTH_SECRET
+        sync: false
+      - key: NOVA_VAULT_ENCRYPTION_KEY
+        sync: false
+      - key: NOVA_VORX_SECRET_KEY
+        sync: false
+      - key: NOVA_AI_PROVIDER
+        value: none
+      - key: NOVA_AI_API_KEY
+        sync: false
+
+databases:
+  - name: nova-executor-db
+    plan: basic-256mb
+    databaseName: nova
+    user: nova

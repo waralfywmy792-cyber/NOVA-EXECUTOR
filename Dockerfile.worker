@@ -3,5 +3,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY nova_api ./nova_api
-RUN pip install --no-cache-dir .
+COPY database ./database
+RUN pip install --no-cache-dir . \
+ && useradd --create-home --uid 10001 nova \
+ && chown -R nova:nova /app
+USER nova
 CMD ["python", "-m", "nova_api.worker"]
