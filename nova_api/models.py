@@ -14,6 +14,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(256))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    token_version: Mapped[int] = mapped_column(default=0, nullable=False, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     tasks: Mapped[list["Task"]] = relationship(back_populates="user", cascade="all, delete-orphan")
     conversations: Mapped[list["Conversation"]] = relationship(back_populates="user", cascade="all, delete-orphan")
@@ -89,3 +90,13 @@ class AuditEvent(Base):
 
 Index("ix_nova_tasks_user_created", Task.user_id, Task.created_at)
 Index("ix_nova_chat_conversation_created", ChatMessage.conversation_id, ChatMessage.created_at)
+
+
+class LoginAttempt(Base):
+    """Database-backed login throttling, shared across workers."""
+    __tablename__ = "nova_login_attempts"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    email_hash: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    ip_hash: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    succeeded: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True, nullable=False)

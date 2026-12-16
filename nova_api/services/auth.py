@@ -35,15 +35,15 @@ def _secret() -> bytes:
         raise HTTPException(status_code=503, detail="Authentication is not configured: set a random NOVA_AUTH_SECRET of at least 32 characters.")
     return settings.auth_secret.encode("utf-8")
 
-def create_access_token(user_id: str) -> str:
+def create_access_token(user_id: str, token_version: int = 0) -> str:
     now = int(time.time())
     header = _b64(json.dumps({"alg":"HS256","typ":"JWT"}, separators=(",",":")).encode())
-    payload = _b64(json.dumps({"sub":user_id,"iat":now,"exp":now+settings.auth_token_minutes*60}, separators=(",",":")).encode())
+    payload = _b64(json.dumps({"sub":user_id,"jti":secrets.token_hex(16),"ver":token_version,"iat":now,"exp":now+settings.auth_token_minutes*60}, separators=(",",":")).encode())
     unsigned = header + "." + payload
     signature = _b64(hmac.new(_secret(), unsigned.encode(), hashlib.sha256).digest())
     return unsigned + "." + signature
 
-def read_access_token(token: str) -> str:
+def read_access_token_claims(token: str) -> dict:
     try:
         header, payload, signature = token.split(".")
         unsigned = header + "." + payload
@@ -53,7 +53,7 @@ def read_access_token(token: str) -> str:
         claims = json.loads(_unb64(payload))
         if int(claims["exp"]) <= int(time.time()) or not claims.get("sub"):
             raise ValueError("expired")
-        return str(claims["sub"])
+        return claims
     except HTTPException:
         raise
     except Exception as exc:
@@ -69,3 +69,7 @@ def access_token_expiry(token: str) -> datetime:
 
 def access_token_fingerprint(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def read_access_token(token: str) -> str:
+    return str(read_access_token_claims(token)["sub"])

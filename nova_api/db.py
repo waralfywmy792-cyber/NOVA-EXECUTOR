@@ -1,6 +1,6 @@
 """SQLAlchemy persistence layer for SQLite development and PostgreSQL deployments."""
 from collections.abc import Generator
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from nova_api.config import settings
 
@@ -26,8 +26,19 @@ engine = _make_engine()
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False, class_=Session)
 
 def initialize_database() -> None:
-    from nova_api.models import User, Task, Approval, AuditEvent
+    from nova_api import models  # noqa: F401  (register every table)
     Base.metadata.create_all(bind=engine)
+    # create_all never alters an existing table, so apply the small additive
+    # upgrades older deployments need. Full schema history lives in database/.
+    inspector = inspect(engine)
+    if inspector.has_table("nova_users"):
+        columns = {c["name"] for c in inspector.get_columns("nova_users")}
+        if "token_version" not in columns:
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "ALTER TABLE nova_users "
+                    "ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0"
+                ))
 
 def get_db() -> Generator[Session, None, None]:
     db = SessionLocal()

@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     ai_model: str = "gpt-4o-mini"
     auth_secret: str | None = None
     auth_token_minutes: int = 60
+    login_max_failures: int = Field(default=5, ge=1, le=100)
+    login_window_minutes: int = Field(default=15, ge=1, le=1440)
+    login_lockout_minutes: int = Field(default=15, ge=1, le=1440)
     vault_encryption_key: str | None = None
     worker_poll_seconds: float = Field(default=3.0, gt=0, le=60)
     worker_stale_minutes: int = Field(default=20, ge=2, le=1440)
