@@ -3,33 +3,37 @@
 NOVA EXECUTOR is an in-development, human-controlled AI task platform. It is not yet a production autonomous agent and must not be used to perform sensitive external actions.
 
 ## Implemented
-- FastAPI backend and responsive web command-center prototype with account sign-in/registration and task history.
-- OpenAI-compatible server-side AI chat gateway at POST /v1/chat.
+- FastAPI backend and responsive web workspace with account sign-in/registration, AI conversation, task history, approvals, agent directory, and NOVA VAULT controls.
+- Installable progressive web app shell for Android and desktop browsers.
+- OpenAI-compatible server-side AI gateway for chat and task analysis.
 - SQLite development persistence and PostgreSQL support through SQLAlchemy + psycopg.
 - Account registration/login, scrypt password hashes, signed expiring bearer tokens.
 - Per-user task isolation, task history, audit events, and human approval records.
-- High-impact requests pause for approval; approval records consent only and never executes tasks.
+- Persistent, user-scoped chat conversations; server history is used instead of trusting client-supplied previous messages.
 - Three-stage model-backed NOVA analysis pipeline (BRAIN, selected specialist, SHADOW) with persisted results.
 - Per-user encrypted provider-key storage through NOVA VAULT. Secret values are never returned by API responses.
-- Deterministic specialist routing preview and 10-role agent catalogue.
-- Docker image and GitHub Actions test workflow.
+- Docker image, Railway deployment configuration, and GitHub Actions tests.
 
 ## Local setup
 Requires Python 3.11+.
 1. Copy .env.example to .env.
-2. Generate random secrets and set NOVA_AUTH_SECRET (at least 32 characters) and NOVA_VAULT_ENCRYPTION_KEY (a valid Fernet key).
-3. For local development, use NOVA_DATABASE_URL=sqlite:///./nova.db. For production, use a managed PostgreSQL URL and backups.
-4. Install: pip install -e ".[dev]"
-5. Set NOVA_AI_PROVIDER=openai and configure either NOVA_AI_API_KEY on the server or save a per-user provider key through /v1/vault/secrets.
-6. Start: uvicorn nova_api.main:app --host 0.0.0.0 --port 8000
-7. Open / for the dashboard, /docs for API documentation, and /ready for database readiness.
+2. Generate secrets:
+   - Auth secret: python -c "import secrets; print(secrets.token_urlsafe(48))"
+   - Fernet key: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+3. Set NOVA_AUTH_SECRET and NOVA_VAULT_ENCRYPTION_KEY in the server environment.
+4. For local development, use NOVA_DATABASE_URL=sqlite:///./nova.db. For production, use a managed PostgreSQL URL and backups.
+5. Install: pip install -e ".[dev]"
+6. Set NOVA_AI_PROVIDER=openai and configure either NOVA_AI_API_KEY on the server or save a per-user provider key through /v1/vault/secrets.
+7. Start: uvicorn nova_api.main:app --host 0.0.0.0 --port 8000
+8. Open / for the workspace, /docs for API documentation, and /ready for database readiness.
 
 ## API quick start
 - POST /v1/auth/register with email and a password of at least 12 characters.
 - POST /v1/auth/login to obtain a bearer token.
-- Use Authorization: Bearer <token> for /v1/tasks, /v1/approvals, /v1/vault/secrets, and /v1/chat.
+- Use Authorization: Bearer <token> for /v1/tasks, /v1/approvals, /v1/vault/secrets, /v1/chat, and /v1/conversations.
 - POST /v1/tasks/{task_id}/run starts a three-stage AI analysis (BRAIN, one specialist, SHADOW) and saves results. It does not execute external actions.
-- POST /v1/chat accepts a messages array. AI credentials remain server-side.
+- POST /v1/chat accepts the latest user message and an optional conversation_id. Chat history is persisted per user.
+- GET /v1/conversations lists saved chats; GET /v1/conversations/{id}/messages reads one; DELETE removes one.
 - POST /v1/vault/secrets stores an encrypted provider key; GET lists metadata only; DELETE removes it.
 
 ## Security and deployment notes
