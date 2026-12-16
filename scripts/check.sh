@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local quality gate: file/line limits, syntax, and the full test suite
-# on an isolated temporary database.  Fictional data only.
+# on an isolated temporary database.  Training-lab data only.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

@@ -2,10 +2,10 @@
 
 The original applications cannot run in this environment (no Docker,
 Java or PHP), so this module does NOT claim to run them.  Instead it
-builds fictional, in-memory fixtures inspired by their well-known
+builds training-lab, in-memory fixtures inspired by their well-known
 training categories, with planted weaknesses as ground truth, and a
 passive local scanner (no network, no exploitation) whose findings are
-compared against that ground truth.  Everything is invented data.
+compared against that ground truth.  All data belongs to the training lab.
 """
 from __future__ import annotations
 
@@ -176,8 +176,11 @@ def scan_training_lab(lab_id: str) -> dict:
         for p in planted if p["id"] not in detected]
     duration_ms = round((time.perf_counter() - started) * 1000, 3)
     return {
+        "mode": "training",
+        "is_real_scan": False,
+        "banner_ar": "ده فحص تدريب، في مختبر تدريب، مش فحص حقيقي.",
         "lab_id": lab_id, "name_ar": lab["name_ar"], "host": lab["host"],
-        "scope_ar": "مختبر محلي وهمي مستوحى من فئات التعلم، "
+        "scope_ar": "ده فحص تدريب، في مختبر تدريب، مش فحص حقيقي. مختبر تدريب محلي مستوحى من فئات التعلم، "
                     "مش التطبيق الأصلي، ومفيش أي اتصال خارجي.",
         "found_count": len(found), "total_count": len(planted),
         "missed_count": len(missed), "found": found, "missed": missed,
@@ -192,11 +195,14 @@ def scan_training_lab(lab_id: str) -> dict:
 def scan_all_training_labs() -> dict:
     reports = [scan_training_lab(lab_id) for lab_id in LABS]
     return {
+        "mode": "training",
+        "is_real_scan": False,
+        "banner_ar": "ده فحص تدريب، في مختبر تدريب، مش فحص حقيقي.",
         "labs": reports,
         "found_count": sum(r["found_count"] for r in reports),
         "total_count": sum(r["total_count"] for r in reports),
         "missed_count": sum(r["missed_count"] for r in reports),
         "duration_ms": round(sum(r["duration_ms"] for r in reports), 3),
-        "scope_ar": "مختبرات محلية وهمية مستوحاة من فئات التعلم، "
+        "scope_ar": "ده فحص تدريب، في مختبر تدريب، مش فحص حقيقي. مختبرات تدريب محلية مستوحاة من فئات التعلم، "
                     "مش التطبيقات الأصلية، ومفيش أي اتصال خارجي.",
     }

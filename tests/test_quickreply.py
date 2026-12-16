@@ -1,4 +1,4 @@
-"""Quick Reply tests: fictional data only, isolation and cache verified."""
+"""Quick Reply tests: training-lab data only, isolation and cache verified."""
 import time
 from uuid import uuid4
 
@@ -53,8 +53,8 @@ def test_detect_rejects_empty_and_oversized():
 
 def test_template_validation():
     good = svc.validate_template({
-        "slug": "demo-reply", "title": "رد وهمي", "body": "أهلاً {name}",
-        "keywords": ["تجربة وهمية"], "language": "ar"})
+        "slug": "demo-reply", "title": "رد تدريبي", "body": "أهلاً {name}",
+        "keywords": ["تجربة تدريبية"], "language": "ar"})
     assert good["intent"] == "demo-reply"
     with pytest.raises(svc.QuickReplyError):
         svc.validate_template({"slug": "Bad Slug!", "title": "x",
@@ -77,7 +77,7 @@ def test_render_template_only_name():
 
 def test_cache_ttl_lru_and_hash_keys():
     cache = svc.ReplyCache(max_entries=2, ttl_seconds=60)
-    key = cache.key("user-1", "سلام وهمي", "ar")
+    key = cache.key("user-1", "سلام تدريبي", "ar")
     assert "سلام" not in key  # hash only, never raw text
     cache.put(key, {"reply": "أهلاً"})
     assert cache.get(key)["reply"] == "أهلاً"
@@ -127,19 +127,19 @@ def test_owner_template_wins_and_is_isolated():
     owner, stranger = _headers(), _headers()
     saved = client.put("/v1/quickreply/templates", json={
         "slug": "demo-hours", "intent": "demo_hours", "language": "ar",
-        "title": "مواعيد وهمية", "body": "مواعيدنا الوهمية من ٩ لـ ٥",
-        "keywords": ["مواعيد العمل الوهمية"]}, headers=owner)
+        "title": "مواعيد تدريبية", "body": "مواعيدنا التدريبية من ٩ لـ ٥",
+        "keywords": ["مواعيد العمل التدريبية"]}, headers=owner)
     assert saved.status_code == 200
 
     reply = client.post("/v1/quickreply/reply",
-                        json={"text": "ايه مواعيد العمل الوهمية"},
+                        json={"text": "ايه مواعيد العمل التدريبية"},
                         headers=owner).json()
     assert reply["source"] == "template"
     assert "٩" in reply["reply"]
 
     # The stranger has no such template and cannot see or delete it.
     other = client.post("/v1/quickreply/reply",
-                        json={"text": "ايه مواعيد العمل الوهمية"},
+                        json={"text": "ايه مواعيد العمل التدريبية"},
                         headers=stranger).json()
     assert other["source"] != "template"
     assert client.get("/v1/quickreply/templates",
@@ -164,7 +164,7 @@ def test_stats_catalog_and_auth_required():
 
 def test_audit_never_contains_request_text():
     headers = _headers()
-    marker = "علامة-وهمية-سرية-٩٩"
+    marker = "علامة-تدريبية-سرية-٩٩"
     client.post("/v1/quickreply/reply",
                 json={"text": f"السلام عليكم {marker}"}, headers=headers)
     audit = client.get("/v1/audit", headers=headers)

@@ -1,6 +1,6 @@
-"""Fictional local lab company and a passive scanner for it.
+"""Training-lab local lab company and a passive scanner for it.
 
-Everything here is invented, in-memory fixture data for training and
+Everything here is training-lab, in-memory fixture data for training and
 testing.  There is no network access, no real company, and no external
 target: the "website" and "server" are plain Python dictionaries that
 the scanner inspects locally.  Findings are reported for the owner to
@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import time
 
-# Ground truth: every planted weakness in the fictional company.
+# Ground truth: every planted weakness in the training-lab company.
 # The scanner below implements passive rules; subtle logic flaws are
 # intentionally beyond those rules so the report can show what was
 # missed and why a human decision is still needed.
@@ -21,7 +21,7 @@ GROUND_TRUTH = [
      "title_ar": "كوكي جلسة من غير Secure/HttpOnly"},
     {"id": "no-dmarc", "severity": "medium", "title_ar": "غياب DMARC"},
     {"id": "backup-file", "severity": "high",
-     "title_ar": "ملف نسخة احتياطية مكشوف في الموقع الوهمي"},
+     "title_ar": "ملف نسخة احتياطية مكشوف في موقع مختبر التدريب"},
     {"id": "debug-endpoint", "severity": "high",
      "title_ar": "نقطة تصحيح مكشوفة"},
     {"id": "cors-wildcard-credentials", "severity": "high",
@@ -46,8 +46,8 @@ GROUND_TRUTH = [
      "title_ar": "XSS من الدرجة التانية في اسم العرض"},
 ]
 
-FAKE_COMPANY = {
-    "name_ar": "شركة وهمية للتدريب",
+TRAINING_LAB_COMPANY = {
+    "name_ar": "شركة مختبر التدريب",
     "host": "lab-company.invalid",
     "https": True,
     "headers": {
@@ -79,9 +79,9 @@ def _finding(rule_id: str, evidence_ar: str) -> dict:
 
 
 def scan_lab_company(company: dict | None = None) -> dict:
-    """Passive local inspection of the fictional company fixture."""
+    """Passive local inspection of the training-lab company fixture."""
     started = time.perf_counter()
-    site = company or FAKE_COMPANY
+    site = company or TRAINING_LAB_COMPANY
     found: list[dict] = []
     headers = {k.casefold(): v for k, v in site.get("headers", {}).items()}
     if "strict-transport-security" not in headers:
@@ -122,9 +122,12 @@ def scan_lab_company(company: dict | None = None) -> dict:
     missed = [item for item in GROUND_TRUTH if item["id"] not in found_ids]
     duration_ms = round((time.perf_counter() - started) * 1000, 3)
     return {
+        "mode": "training",
+        "is_real_scan": False,
+        "banner_ar": "ده فحص تدريب، في مختبر تدريب، مش فحص حقيقي.",
         "company_ar": site["name_ar"],
         "host": site["host"],
-        "scope_ar": "مختبر محلي وهمي فقط، مفيش أي اتصال خارجي.",
+        "scope_ar": "ده فحص تدريب، في مختبر تدريب، مش فحص حقيقي. مفيش أي اتصال خارجي.",
         "found_count": len(found),
         "total_count": len(GROUND_TRUTH),
         "missed_count": len(missed),
@@ -136,7 +139,7 @@ def scan_lab_company(company: dict | None = None) -> dict:
                    for item in missed],
         "duration_ms": duration_ms,
         "summary_ar": (
-            f"فحصت الشركة الوهمية محلياً ولقيت {len(found)} من "
+            f"ده فحص تدريب، في مختبر تدريب، مش فحص حقيقي. فحصت شركة مختبر التدريب محلياً ولقيت {len(found)} من "
             f"{len(GROUND_TRUTH)} ثغرة مزروعة، وفاتني {len(missed)} "
             f"ثغرات منطق صعبة، في {duration_ms} مللي ثانية."),
     }

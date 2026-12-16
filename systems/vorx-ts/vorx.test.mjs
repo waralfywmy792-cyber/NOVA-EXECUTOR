@@ -1,6 +1,6 @@
 // Run with: node systems/vorx-ts/vorx.test.mjs
 // Node >= 22 strips TypeScript types natively, so this imports vorx.ts
-// directly.  Fictional commands only.
+// directly.  Training-lab commands only.
 import assert from "node:assert";
 import { previewRoute, statusLabelAr } from "./vorx.ts";
 

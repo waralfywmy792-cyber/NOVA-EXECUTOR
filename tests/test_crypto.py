@@ -1,4 +1,4 @@
-"""Encryption tests: fictional data only, tamper and isolation verified."""
+"""Encryption tests: training-lab data only, tamper and isolation verified."""
 import base64
 from uuid import uuid4
 
@@ -14,7 +14,7 @@ settings.vault_encryption_key = Fernet.generate_key().decode()
 initialize_database()
 client = TestClient(app)
 
-FICTIONAL = "رسالة وهمية للتجربة فقط 12345"
+TRAINING_TEXT = "رسالة تدريبية للتجربة فقط 12345"
 
 
 def _headers():
@@ -38,15 +38,15 @@ def test_encrypt_decrypt_roundtrip_and_no_leaks():
     key = _key(headers)
     assert "wrapped" not in str(key) and key["status"] == "active"
     encrypted = client.post("/v1/crypto/encrypt",
-                            json={"text": FICTIONAL}, headers=headers)
+                            json={"text": TRAINING_TEXT}, headers=headers)
     assert encrypted.status_code == 200
     envelope = encrypted.json()
-    assert FICTIONAL not in encrypted.text
+    assert TRAINING_TEXT not in encrypted.text
     assert envelope["algorithm"] == "AES-256-GCM"
     decrypted = client.post("/v1/crypto/decrypt",
                             json={"envelope": envelope}, headers=headers)
     assert decrypted.status_code == 200
-    assert decrypted.json()["text"] == FICTIONAL
+    assert decrypted.json()["text"] == TRAINING_TEXT
     verified = client.post("/v1/crypto/verify",
                            json={"envelope": envelope}, headers=headers)
     assert verified.json()["valid"] is True
@@ -56,7 +56,7 @@ def test_tampered_ciphertext_is_refused():
     headers = _headers()
     _key(headers)
     envelope = client.post("/v1/crypto/encrypt",
-                           json={"text": FICTIONAL},
+                           json={"text": TRAINING_TEXT},
                            headers=headers).json()
     raw = bytearray(base64.b64decode(envelope["ciphertext"]))
     raw[0] ^= 0xFF
@@ -64,14 +64,14 @@ def test_tampered_ciphertext_is_refused():
     refused = client.post("/v1/crypto/decrypt",
                           json={"envelope": envelope}, headers=headers)
     assert refused.status_code == 422
-    assert FICTIONAL not in refused.text
+    assert TRAINING_TEXT not in refused.text
 
 
 def test_rotation_retires_old_and_revoke_refuses():
     headers = _headers()
     key = _key(headers)
     envelope = client.post("/v1/crypto/encrypt",
-                           json={"text": FICTIONAL},
+                           json={"text": TRAINING_TEXT},
                            headers=headers).json()
     rotated = client.post(f"/v1/crypto/keys/{key['id']}/rotate",
                           headers=headers)
@@ -81,7 +81,7 @@ def test_rotation_retires_old_and_revoke_refuses():
     # Old envelope still decrypts with the retired key.
     decrypted = client.post("/v1/crypto/decrypt",
                             json={"envelope": envelope}, headers=headers)
-    assert decrypted.json()["text"] == FICTIONAL
+    assert decrypted.json()["text"] == TRAINING_TEXT
     # Revoking the retired key refuses further decryption.
     revoked = client.post(f"/v1/crypto/keys/{key['id']}/revoke",
                           headers=headers)
@@ -95,7 +95,7 @@ def test_other_user_cannot_use_key_or_envelope():
     owner = _headers()
     _key(owner)
     envelope = client.post("/v1/crypto/encrypt",
-                           json={"text": FICTIONAL},
+                           json={"text": TRAINING_TEXT},
                            headers=owner).json()
     stranger = _headers()
     refused = client.post("/v1/crypto/decrypt",
@@ -108,7 +108,7 @@ def test_other_user_cannot_use_key_or_envelope():
 def test_file_roundtrip_and_size_limit():
     headers = _headers()
     _key(headers)
-    content = base64.b64encode("ملف وهمي".encode()).decode()
+    content = base64.b64encode("ملف تدريبي".encode()).decode()
     envelope = client.post("/v1/crypto/encrypt-file", json={
         "content_base64": content, "filename": "demo.txt"},
         headers=headers)
@@ -126,7 +126,7 @@ def test_file_roundtrip_and_size_limit():
 def test_stealth_scan_and_redact_first():
     headers = _headers()
     _key(headers)
-    text = "بريد وهمي demo@example.com وكلمة السر: demo1234"
+    text = "بريد تدريبي demo@example.com وكلمة السر: demo1234"
     envelope = client.post("/v1/crypto/encrypt", json={
         "text": text, "redact_first": True}, headers=headers).json()
     assert envelope["stealth"]["total"] >= 2
@@ -141,7 +141,7 @@ def test_stealth_scan_and_redact_first():
 def test_encrypt_without_key_is_refused_and_status():
     headers = _headers()
     refused = client.post("/v1/crypto/encrypt",
-                          json={"text": FICTIONAL}, headers=headers)
+                          json={"text": TRAINING_TEXT}, headers=headers)
     assert refused.status_code == 422
     status = client.get("/v1/crypto/status", headers=headers).json()
     assert status["algorithm"] == "AES-256-GCM"

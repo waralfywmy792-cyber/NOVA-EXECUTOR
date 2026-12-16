@@ -4,7 +4,7 @@ A trial is a per-user countdown with usage limits.  When time runs
 out the trial locks automatically (lazily, on the next check, and
 the lock is recorded + notified).  Activation is either a one-time
 code (stored hashed, shown once) or a verified account state.
-All data handled here is fictional in tests; audit events carry
+All data handled here is training-lab in tests; audit events carry
 statuses and counters only, never activation codes.
 """
 import hashlib

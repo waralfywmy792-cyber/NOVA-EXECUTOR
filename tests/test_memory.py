@@ -566,19 +566,19 @@ def test_pin_and_review_clear_staleness():
 # Chat context, titles, conversation search/management (mocked provider)
 # ---------------------------------------------------------------------------
 
-def _fake_chat(monkeypatch, reply="رد جاهز", capture=None):
-    async def fake_reply(messages, api_key=None, system_prompt=None):
+def _stub_chat(monkeypatch, reply="رد جاهز", capture=None):
+    async def stub_reply(messages, api_key=None, system_prompt=None):
         if capture is not None:
             capture.append({"messages": messages,
                             "system_prompt": system_prompt})
         return reply
     monkeypatch.setattr(settings, "ai_provider", "openai")
-    monkeypatch.setattr("nova_api.routes.chat.generate_reply", fake_reply)
-    return fake_reply
+    monkeypatch.setattr("nova_api.routes.chat.generate_reply", stub_reply)
+    return stub_reply
 
 def test_chat_derives_title_and_reports_context(monkeypatch):
     capture = []
-    _fake_chat(monkeypatch, capture=capture)
+    _stub_chat(monkeypatch, capture=capture)
     headers = _headers()
     response = client.post("/v1/chat", headers=headers, json={
         "messages": [{"role": "user",
@@ -601,7 +601,7 @@ def test_chat_derives_title_and_reports_context(monkeypatch):
 
 def test_chat_memory_injection_can_be_disabled(monkeypatch):
     capture = []
-    _fake_chat(monkeypatch, capture=capture)
+    _stub_chat(monkeypatch, capture=capture)
     headers = _headers()
     _create(headers, "هدف صابر", "بيبني NOVA EXECUTOR على مراحل",
             importance=5, pinned=True)
@@ -621,7 +621,7 @@ def test_chat_memory_injection_can_be_disabled(monkeypatch):
 def test_chat_summarizes_long_stored_history(monkeypatch):
     from nova_api.models import ChatMessage, Conversation
     capture = []
-    _fake_chat(monkeypatch, capture=capture)
+    _stub_chat(monkeypatch, capture=capture)
     headers, email = _register()
     now = datetime.now(timezone.utc)
     with SessionLocal() as db:
@@ -662,7 +662,7 @@ def test_chat_summarizes_long_stored_history(monkeypatch):
 
 def test_chat_client_history_opt_in_and_validation(monkeypatch):
     capture = []
-    _fake_chat(monkeypatch, capture=capture)
+    _stub_chat(monkeypatch, capture=capture)
     headers = _headers()
     response = client.post("/v1/chat", headers=headers, json={
         "use_client_history": True,
@@ -720,7 +720,7 @@ def test_chat_provider_error_headers(monkeypatch):
     assert response.headers["x-nova-error-retryable"] == "false"
 
 def test_conversation_management_and_search(monkeypatch):
-    _fake_chat(monkeypatch)
+    _stub_chat(monkeypatch)
     headers = _headers()
     created = client.post("/v1/conversations",
                           json={"title": "خطة الإيطالية"}, headers=headers)
@@ -761,7 +761,7 @@ def test_conversation_management_and_search(monkeypatch):
                         headers=stranger).status_code == 404
 
 def test_conversation_messages_pagination_filters(monkeypatch):
-    _fake_chat(monkeypatch, reply="رد المساعد عن الإيطالية")
+    _stub_chat(monkeypatch, reply="رد المساعد عن الإيطالية")
     headers = _headers()
     first = client.post("/v1/chat", headers=headers, json={
         "messages": [{"role": "user", "content": "سؤال عن الإيطالية"}]})

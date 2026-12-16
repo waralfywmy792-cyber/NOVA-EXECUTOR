@@ -36,12 +36,12 @@ def _headers(token):
 def _capture_delivery(monkeypatch):
     sent = {}
 
-    def fake_deliver(to_email, purpose, raw_token):
+    def stub_deliver(to_email, purpose, raw_token):
         sent[purpose] = raw_token
         sent["to"] = to_email
         return "sent"
 
-    monkeypatch.setattr(auth_routes, "deliver_account_token", fake_deliver)
+    monkeypatch.setattr(auth_routes, "deliver_account_token", stub_deliver)
     return sent
 
 
@@ -159,13 +159,13 @@ def test_other_user_cannot_revoke_session():
 def test_long_term_memory_is_injected_into_chat(monkeypatch):
     captured = {}
 
-    async def fake_reply(messages, api_key=None, system_prompt=None):
+    async def stub_reply(messages, api_key=None, system_prompt=None):
         captured["system_prompt"] = system_prompt or ""
         captured["messages"] = messages
         return "noted"
 
     monkeypatch.setattr(settings, "ai_provider", "openai")
-    monkeypatch.setattr("nova_api.routes.chat.generate_reply", fake_reply)
+    monkeypatch.setattr("nova_api.routes.chat.generate_reply", stub_reply)
     _, token = _register()
     created = client.post("/v1/memory", headers=_headers(token), json={
         "title": "هدف صابر",
@@ -247,15 +247,15 @@ def test_mask_email_hides_local_part():
 def test_delivery_sends_text_and_html_via_provider(monkeypatch):
     captured = {}
 
-    class FakeResponse:
+    class StubResponse:
         def raise_for_status(self):
             return None
 
-    def fake_post(url, headers=None, json=None, timeout=None):
+    def stub_post(url, headers=None, json=None, timeout=None):
         captured.update(url=url, headers=headers, json=json)
-        return FakeResponse()
+        return StubResponse()
 
-    monkeypatch.setattr(email_service.httpx, "post", fake_post)
+    monkeypatch.setattr(email_service.httpx, "post", stub_post)
     monkeypatch.setattr(settings, "email_provider", "resend")
     monkeypatch.setattr(settings, "email_api_key", "test-provider-key")
     monkeypatch.setattr(settings, "email_from", "NOVA <no-reply@example.com>")

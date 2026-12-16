@@ -1,6 +1,6 @@
 """Code View tests: allowlist, escape refusal, redaction, read-only.
 
-Fictional data only.  The system must show code and touch nothing:
+Training-lab data only.  The system must show code and touch nothing:
 no write endpoint exists, sensitive files are refused, and secrets
 inside a viewed file come back masked by Stealth.
 """
@@ -72,8 +72,8 @@ def test_search_hits_are_redacted():
     assert result.status_code == 200
     assert result.json()["total"] >= 1
     assert result.json()["read_only"] is True
-    # A fictional secret planted in a test string never comes back:
-    # searching the fictional password finds only masked text.
+    # A training-lab secret planted in a test string never comes back:
+    # searching the training-lab password finds only masked text.
     hits = svc.search("NOVA-test-" + "password")
     for hit in hits["hits"]:
         assert "NOVA-test-" + "password-2026" not in hit["text"]

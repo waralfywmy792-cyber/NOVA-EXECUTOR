@@ -106,11 +106,11 @@ async def test_worker_runs_highest_priority_first(monkeypatch):
     monkeypatch.setattr(settings, "ai_api_key", "test-server-key")
     done = []
 
-    async def fake_pipeline(instruction, api_key=None):
+    async def stub_pipeline(instruction, api_key=None):
         done.append(instruction)
         return {"pipeline": "t", "agents": [{"key": "brain"}]}
 
-    monkeypatch.setattr("nova_api.worker.run_agent_pipeline", fake_pipeline)
+    monkeypatch.setattr("nova_api.worker.run_agent_pipeline", stub_pipeline)
     user_id = _user_id()
     low = _scheduled_task(user_id, priority=-5)
     high = _scheduled_task(user_id, priority=9)

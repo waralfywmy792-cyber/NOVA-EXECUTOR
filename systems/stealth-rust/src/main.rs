@@ -46,7 +46,7 @@ pub fn fingerprint_hex(value: &str) -> String {
 }
 
 fn main() {
-    // Demo with fictional data only.
+    // Demo with training-lab data only.
     let demo = "demo-secret-value-1234";
     println!("masked: {}", partial_mask(demo, 4));
     println!("fingerprint: {}", fingerprint_hex(demo));

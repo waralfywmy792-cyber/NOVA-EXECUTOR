@@ -135,7 +135,7 @@ mod tests {
 
     #[test]
     fn constant_time_match() {
-        let fp = fingerprint_hex(b"fictional-demo");
+        let fp = fingerprint_hex(b"training-lab-demo");
         assert!(fingerprints_match(&fp, &fp.clone()));
         assert!(!fingerprints_match(&fp, &fingerprint_hex(b"other-demo")));
         assert!(!fingerprints_match(&fp, "short"));

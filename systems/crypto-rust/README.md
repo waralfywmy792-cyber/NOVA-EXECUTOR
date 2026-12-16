@@ -8,7 +8,7 @@ Build and test where a Rust toolchain exists:
 
 ```sh
 cargo test
-cargo run -- fingerprint "fictional-demo-text"
+cargo run -- fingerprint "training-lab-demo-text"
 ```
 
 Status in the current build environment: **not built here** — this
