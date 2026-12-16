@@ -1,4 +1,4 @@
-# VAX trial/production compose: api + worker + PostgreSQL.
+# VAX closed-beta compose: API + worker + PostgreSQL + Redis + Caddy TLS.
 # Secrets come only from the environment / a local .env that is never
 # committed (gitignored). No secret values live in this file.
 x-vax-env: &vax-env
@@ -16,6 +16,11 @@ x-vax-env: &vax-env
   VAX_EMAIL_API_KEY: ${VAX_EMAIL_API_KEY:-}
   VAX_EMAIL_FROM: ${VAX_EMAIL_FROM:-}
   VAX_APP_BASE_URL: ${VAX_APP_BASE_URL:-http://localhost:8000}
+  VAX_INVITE_ONLY: "true"
+  VAX_OWNER_EMAIL: ${VAX_OWNER_EMAIL:?set VAX_OWNER_EMAIL in .env}
+  VAX_AI_DAILY_REQUEST_LIMIT: ${VAX_AI_DAILY_REQUEST_LIMIT:-40}
+  VAX_AI_MAX_INPUT_CHARS: ${VAX_AI_MAX_INPUT_CHARS:-20000}
+  VAX_REDIS_URL: redis://redis:6379/0
 
 services:
   api:
@@ -28,6 +33,8 @@ services:
       - "${VAX_BIND:-127.0.0.1}:${VAX_PORT:-8000}:8000"
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c",
@@ -46,6 +53,38 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+    read_only: true
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid,nodev
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - vax-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    profiles: ["https"]
+    environment:
+      VAX_DOMAIN: ${VAX_DOMAIN:?set VAX_DOMAIN for HTTPS}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [api]
 
   db:
     image: postgres:16-alpine
@@ -66,3 +105,6 @@ services:
 
 volumes:
   vax-db-data:
+  vax-redis-data:
+  caddy-data:
+  caddy-config:

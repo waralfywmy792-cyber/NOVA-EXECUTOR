@@ -5,7 +5,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from vax_api.config import settings
 from vax_api.db import initialize_database
 from vax_api.routes.health import router as health_router
@@ -143,6 +143,16 @@ def manifest():
 @app.get("/", include_in_schema=False)
 def dashboard():
     return FileResponse(WEB_DIR / "index.html")
+
+
+@app.get("/about", include_in_schema=False)
+def about_page():
+    return FileResponse(WEB_DIR / "about.html")
+
+
+@app.get("/legal", include_in_schema=False)
+def legal_page():
+    return FileResponse(WEB_DIR / "legal.html")
 
 
 @app.get("/api-info", include_in_schema=False)
