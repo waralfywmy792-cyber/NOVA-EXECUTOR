@@ -23,28 +23,23 @@ def _extract_reply(payload: dict) -> str:
         raise AIProviderError("The AI provider returned an empty response.")
     return content.strip()
 
-async def generate_reply(messages: list[dict[str, str]], api_key: str | None = None) -> str:
+async def generate_reply(messages: list[dict[str, str]], api_key: str | None = None,
+                         system_prompt: str | None = None) -> str:
     if settings.ai_provider.casefold() not in {"openai", "openai_compatible"}:
-        raise AIProviderNotConfigured("Configure an OpenAI-compatible AI provider on the server.")
+        raise AIProviderNotConfigured("Configure NOVA_AI_PROVIDER=openai or openai_compatible.")
     credential = api_key or settings.ai_api_key
     if not credential:
         raise AIProviderNotConfigured("No AI provider key is configured for this account or server.")
-    body = {
-        "model": settings.ai_model,
-        "messages": [
-            {"role": "system", "content": (
-                "You are NOVA BRAIN, a careful multi-agent assistant. "
-                "Explain plans clearly. Never claim an external action was executed. "
-                "Ask for human confirmation before purchases, payments, deletion, "
-                "publishing, sending messages, or changing permissions. You cannot execute tools."
-            )},
-            *messages,
-        ],
-        "temperature": 0.3,
-    }
+    prompt = system_prompt or (
+        "You are NOVA BRAIN, a careful assistant. Never claim an external action was executed. "
+        "Ask for human confirmation before purchases, payments, deletion, publishing, sending messages, "
+        "or changing permissions. You cannot execute external tools."
+    )
+    body = {"model": settings.ai_model, "messages":[{"role":"system","content":prompt},*messages],
+            "temperature":0.3}
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=10.0)) as client:
-            response = await client.post(_endpoint(), headers={"Authorization": f"Bearer {credential}"}, json=body)
+            response = await client.post(_endpoint(), headers={"Authorization":f"Bearer {credential}"}, json=body)
             response.raise_for_status()
             return _extract_reply(response.json())
     except httpx.HTTPStatusError as exc:
