@@ -4,8 +4,8 @@
         "productivity",
         "utilities"
     ],
-    "description": "Human-controlled AI task workspace: agents, approvals, tools, sandbox and a read-only browser agent. Nothing external runs without your approval.",
-    "dir": "ltr",
+    "description": "VAX — ذكاء اصطناعي تكلمه ويرد، ويفحص من الشات نفسه بإذن مكتوب.",
+    "dir": "rtl",
     "display": "standalone",
     "display_override": [
         "window-controls-overlay",
@@ -21,7 +21,7 @@
         }
     ],
     "id": "/",
-    "lang": "en",
+    "lang": "ar",
     "name": "VAX",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
@@ -29,7 +29,7 @@
     "short_name": "VAX",
     "shortcuts": [
         {
-            "description": "Open the command center",
+            "description": "افتح شات VAX",
             "icons": [
                 {
                     "sizes": "any",
@@ -37,8 +37,8 @@
                     "type": "image/svg+xml"
                 }
             ],
-            "name": "Open VAX workspace",
-            "short_name": "Workspace",
+            "name": "شات VAX",
+            "short_name": "VAX",
             "url": "/"
         }
     ],

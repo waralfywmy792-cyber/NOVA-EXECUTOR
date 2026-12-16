@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import re
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
 
@@ -45,6 +47,20 @@ _INSPECT_ASK = ("افحص النظام", "افحص الانظمه", "افحص ا
                 "حاله النظام", "حالة النظام", "حاله الانظمه",
                 "inspect the system", "system status", "امسح بالرادار",
                 "شوف الرادار", "حاله الرادار", "حالة الرادار")
+_TRAINING_LAB_ASK = ("افحص مختبر تدريب", "افحص مختبر التدريب",
+                     "فحص مختبر تدريب", "افحص المختبر",
+                     "scan the training lab", "scan training lab")
+_CAPABILITY_ASK = ("بتقدر تعمل ايه", "تقدر تعمل ايه", "ايه الحاجات اللي بتقدر",
+                   "الحاجات اللي بتقدر تعملها", "قدراتك ايه",
+                   "what can you do")
+_PERMISSION_REGISTER_ASK = ("سجل اذن مكتوب", "سجل إذن مكتوب",
+                            "عندي اذن مكتوب", "عندي إذن مكتوب",
+                            "معايا اذن مكتوب", "معايا إذن مكتوب")
+_DOMAIN_RE = re.compile(
+    r"(?:https?://)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:/[^\s]*)?",
+    re.IGNORECASE)
+_REFERENCE_RE = re.compile(r"(?:مرجع|reference|ref)\s*[:：]?\s*([^\s،,]+)",
+                           re.IGNORECASE)
 
 
 def vax_key_configured() -> bool:
@@ -66,6 +82,79 @@ def _contains(text: str, phrases: tuple[str, ...]) -> bool:
     return any(normalize_text(phrase) in normalized for phrase in phrases)
 
 
+def _extract_domain(text: str) -> str:
+    match = _DOMAIN_RE.search(text or "")
+    return match.group(1).casefold().rstrip(".") if match else ""
+
+
+def _register_permission_turn(db: Session, user: User, text: str) -> dict:
+    """Register a written permission from chat, then the scan can run."""
+    target = _extract_domain(text)
+    reference_match = _REFERENCE_RE.search(text or "")
+    reference = reference_match.group(1).strip(" .") if reference_match else ""
+    if not target or len(reference) < 3:
+        return {
+            "reply": "عشان أسجل الإذن المكتوب وأفحص، ابعتلي اسم الموقع "
+                     "ومرجع الإذن كده: «سجل إذن مكتوب لفحص example.com "
+                     "مرجع PERM-2026-001». من غير إذن مكتوب مسجل مش هفحص.",
+            "action": "real_scan_permission_details_needed",
+            "mode": "real", "scan_performed": False,
+        }
+    now = datetime.now(timezone.utc)
+    try:
+        scan_modes.register_authorization(
+            db, user, company_name=target, target=target,
+            written_permission_reference=reference,
+            scope="فحص سلبي للصفحات العامة والهيدرز فقط من الشات",
+            valid_from=now - timedelta(minutes=5),
+            valid_until=now + timedelta(days=30),
+        )
+    except scan_modes.ScanModeError as exc:
+        return {"reply": f"الإذن متسجلش: {exc}",
+                "action": "real_scan_permission_register_failed",
+                "mode": "real", "scan_performed": False}
+    return _real_site_scan_turn(db, user, target, registered_now=True)
+
+
+def _real_site_scan_turn(db: Session, user: User, target: str, *,
+                         registered_now: bool = False) -> dict:
+    """Run the passive real scan from chat, or refuse without permission."""
+    gate = scan_modes.real_scan_gate(db, user, target)
+    if not gate["allowed"]:
+        return {
+            "reply": gate["reply_ar"] + f" الهدف: {target}. لو معاك إذن "
+                     "مكتوب من صاحبه، سجله من الشات كده: «سجل إذن مكتوب "
+                     f"لفحص {target} مرجع PERM-2026-001» وبعدها هفحص على طول.",
+            "action": "real_scan_refused_no_permission",
+            "mode": "real", "scan_performed": False, "gate": gate,
+        }
+    try:
+        result = scan_modes.real_passive_scan(db, user, target)
+    except scan_modes.ScanModeError as exc:
+        prefix = "سجلت الإذن المكتوب للهدف ده لمدة 30 يوم. " \
+            if registered_now else ""
+        return {
+            "reply": prefix + "الإذن المكتوب مسجل وساري، بس الفحص "
+                     f"الحقيقي متعملش: {exc}",
+            "action": "real_scan_failed", "mode": "real",
+            "scan_performed": False,
+        }
+    lines = []
+    if registered_now:
+        lines.append("سجلت الإذن المكتوب للهدف ده لمدة 30 يوم.")
+    lines.append(result["summary_ar"])
+    lines.append(f"حالة الرد: {result['status_code']}")
+    if result["findings"]:
+        lines.append("الملاحظات:")
+        lines += [f"- [{item['severity']}] {item['title_ar']}: "
+                  f"{item['detail_ar']}" for item in result["findings"]]
+    else:
+        lines.append("مفيش ملاحظات على الهيدرز اللي اتفحصت.")
+    return {"reply": "\n".join(lines), "action": "real_site_scan",
+            "mode": "real", "scan_performed": True,
+            "is_real_scan": True, "report": result}
+
+
 def handle_local_turn(db: Session, user: User, text: str) -> dict | None:
     """Handle a chat turn locally, or return None for the AI provider."""
     if _contains(text, _SECRET_ASK):
@@ -77,6 +166,39 @@ def handle_local_turn(db: Session, user: User, text: str) -> dict | None:
             "action": "secret_refused",
             "vax_key_configured": vax_key_configured(),
         }
+    if _contains(text, _CAPABILITY_ASK):
+        return {
+            "reply": "أقدر أعمل حاجات كتير يا صابر، وأولها الفحص من "
+                     "الشات نفسه:\n"
+                     "- «افحص النظام»: حالة الأنظمة السبعة وصحة النظام.\n"
+                     "- «افحص مختبر تدريب»: فحص تدريب ونتائجه واللي فاتني.\n"
+                     "- «افحص اسم-الموقع»: فحص سلبي حقيقي للهيدرز، "
+                     "بشرط إذن مكتوب مسجل من صاحب الموقع، ومن غير إذن "
+                     "هرفض وأطلب الإذن.\n"
+                     "- أسئلة عامة وتعليمية وبرمجة وكتابة وترجمة وتنظيم.\n"
+                     "قولي تحب نبدأ بإيه؟",
+            "action": "capabilities",
+        }
+    if _contains(text, _PERMISSION_REGISTER_ASK):
+        return _register_permission_turn(db, user, text)
+    if _contains(text, _TRAINING_LAB_ASK):
+        company = lab_company.scan_lab_company()
+        labs = training_labs.scan_all_training_labs()
+        lines = [company["banner_ar"], company["summary_ar"],
+                 labs["scope_ar"], ""]
+        for lab in labs["labs"]:
+            lines.append(lab["summary_ar"])
+        lines.append(
+            f"المجموع في مختبرات التدريب: {labs['found_count']} من "
+            f"{labs['total_count']}، واللي فاتني محتاج اختبار تفاعلي "
+            "بإذن جوه مختبر شغال فعلاً.")
+        return {"reply": "\n".join(lines), "action": "training_lab_scan",
+                "mode": "training", "is_real_scan": False,
+                "report": {"company": company, "labs": labs}}
+    domain = _extract_domain(text)
+    if domain and ("افحص" in text or "فحص" in text
+                   or "scan" in text.casefold()):
+        return _real_site_scan_turn(db, user, domain)
     if _contains(text, _TRAINING_COMPANY_ASK):
         report = lab_company.scan_lab_company()
         lines = [report["banner_ar"], report["summary_ar"],

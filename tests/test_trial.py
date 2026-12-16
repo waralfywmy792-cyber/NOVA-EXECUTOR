@@ -158,8 +158,11 @@ def test_short_trial_locks_over_http():
     assert use.status_code == 403
 
 
-def test_trial_requires_login_and_homepage_has_countdown():
+def test_trial_requires_login_and_homepage_is_chat():
+    # Trial stays an API system; the homepage is now one chat screen
+    # with no system tabs, so no trial countdown lives in the page.
     assert client.get("/v1/trial/status").status_code in {401, 403}
     home = client.get("/")
-    assert "TRIAL · نظام التجربة" in home.text
-    assert "trial-countdown" in home.text
+    assert home.status_code == 200
+    assert 'id="chat-input"' in home.text
+    assert "trial-countdown" not in home.text

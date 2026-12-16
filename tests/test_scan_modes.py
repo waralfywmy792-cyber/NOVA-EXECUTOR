@@ -123,8 +123,11 @@ def test_real_gate_requires_registered_active_written_permission():
 
     chat = _chat(headers, "افحص شركة company.example")
     assert chat.status_code == 200, chat.text
+    # Permission is registered, so the chat attempts the passive scan;
+    # the reserved .example host cannot resolve, so it says so honestly
+    # instead of claiming a scan happened.
     assert "الإذن المكتوب مسجل وساري" in chat.json()["reply"]
-    assert "لسه مفيش فحص اتنفذ" in chat.json()["reply"]
+    assert "متعملش" in chat.json()["reply"]
 
     revoked = client.delete(
         f"/v1/scan-authorizations/{created.json()['id']}", headers=headers)
@@ -144,22 +147,63 @@ def test_scan_modes_endpoint_separates_training_and_real():
     assert modes["real"]["requires_written_permission"] is True
 
 
-def test_real_mode_is_default_and_homepage_is_real_scan_first():
+def test_real_mode_is_default_and_homepage_is_chat_first():
     modes = client.get("/v1/scan-modes", headers=_headers()).json()["modes"]
     assert modes["default_mode"] == "real"
     assert modes["real"]["is_default"] is True
     assert modes["training"]["is_default"] is False
     html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
-    assert "<title>VAX - افحص موقعك!</title>" in html
-    assert "ادخل اسم الموقع، وافحص!" in html
-    assert 'id="real-scan-form"' in html
-    assert "جرب في مختبر تدريب" in html
-    hero = html.split('id="real-scan-hero"', 1)[1].split(
-        'id="auth-panel"', 1)[0]
-    assert "ده فحص تدريب" not in hero
-    assert "وضع حقيقي" in hero
-    training = html.split('id="training-lab-section"', 1)[1]
-    assert TRAINING_BANNER in training
+    # One chat screen: logo, messages, white composer and send button.
+    assert "<title>VAX</title>" in html
+    assert 'id="chat-form"' in html
+    assert 'id="chat-input"' in html
+    assert "ابعت" in html
+    assert "/web/icon.svg" in html
+    # No sidebar, no system tabs, no separate scan interface.
+    assert "sidebar" not in html
+    assert "Command Center" not in html
+    assert 'id="real-scan-form"' not in html
+    assert "workspace-panel" not in html
+    css = (ROOT / "web" / "app.css").read_text(encoding="utf-8")
+    assert "100dvh" in css
+    assert "background: #fff" in css
+    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    assert "/v1/chat" in js
+    assert "VaxWorkspace" not in js
+
+
+def test_chat_training_lab_and_capabilities_and_site_refusal():
+    headers = _headers()
+    lab = _chat(headers, "افحص مختبر تدريب")
+    assert lab.status_code == 200, lab.text
+    assert lab.json()["reply"].startswith(TRAINING_BANNER)
+    assert "12 من 16" in lab.json()["reply"]
+    assert "24 من 35" in lab.json()["reply"]
+
+    caps = _chat(headers, "ايه الحاجات اللي بتقدر تعملها دلوقتي؟")
+    assert caps.status_code == 200, caps.text
+    assert "الفحص من" in caps.json()["reply"]
+    assert "افحص النظام" in caps.json()["reply"]
+
+    refused = _chat(headers, "افحص example.com")
+    assert refused.status_code == 200, refused.text
+    assert "لا! هات إذن مكتوب الأول" in refused.json()["reply"]
+    assert "سجل إذن مكتوب لفحص example.com" in refused.json()["reply"]
+
+
+def test_chat_registers_written_permission_then_attempts_scan():
+    headers = _headers()
+    response = _chat(
+        headers, "سجل إذن مكتوب لفحص company.example مرجع PERM-2026-777")
+    assert response.status_code == 200, response.text
+    reply = response.json()["reply"]
+    # Registered, then the passive scan is attempted from chat; the
+    # reserved host cannot resolve, so the reply is honest about it.
+    assert "سجلت الإذن المكتوب" in reply or "الإذن المكتوب مسجل" in reply
+    assert "متعملش" in reply
+    listed = client.get("/v1/scan-authorizations", headers=headers)
+    targets = [item["target"] for item in listed.json()["authorizations"]]
+    assert "company.example" in targets
 
 
 def test_real_passive_scan_requires_permission_then_scans_headers():

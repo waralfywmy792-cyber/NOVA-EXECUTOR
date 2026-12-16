@@ -262,9 +262,10 @@ def real_passive_scan(db: Session, user: User, target: str, *,
                       allowlist: list[str] | None = None) -> dict:
     """Run one authorized, passive HTTPS header scan.
 
-    Written permission for the exact target is checked first.  The
-    outbound request then still has to pass the integration allowlist
-    and SSRF validation; there is no substitute or simulated result.
+    Written permission for the exact target is checked first.  That
+    registered permission is the per-target allowlist entry; the
+    outbound request still has to pass SSRF validation (public IPs
+    only, HTTPS only, no redirects).  There is no substitute result.
     """
     gate = real_scan_gate(db, user, target)
     if not gate["allowed"]:
@@ -274,7 +275,8 @@ def real_passive_scan(db: Session, user: User, target: str, *,
     host = normalize_target(target)
     url = f"https://{host}/"
     try:
-        validate_url(url, allowlist, resolver)
+        validate_url(url, allowlist if allowlist is not None else [host],
+                     resolver)
         with httpx.Client(transport=transport, timeout=10,
                           follow_redirects=False) as client:
             response = client.get(url, headers={
