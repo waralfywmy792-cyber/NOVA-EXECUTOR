@@ -45,6 +45,26 @@ def test_registration_and_login():
     assert logged_in.status_code == 200
     assert logged_in.json()["user_id"] == created.json()["user_id"]
 
+def test_logout_revokes_only_the_current_access_token():
+    headers = signed_in_client()
+    protected_before = client.get("/v1/tasks", headers=headers)
+    assert protected_before.status_code == 200
+    logged_out = client.post("/v1/auth/logout", headers=headers)
+    assert logged_out.status_code == 204
+    protected_after = client.get("/v1/tasks", headers=headers)
+    assert protected_after.status_code == 401
+    assert "revoked" in protected_after.json()["detail"].lower()
+
+def test_new_login_token_works_after_previous_token_logout():
+    email = f"{uuid4().hex}@example.com"
+    payload = {"email":email,"password":"NOVA-test-password-2026!"}
+    first = client.post("/v1/auth/register",json=payload)
+    first_headers = {"Authorization":"Bearer "+first.json()["access_token"]}
+    assert client.post("/v1/auth/logout",headers=first_headers).status_code == 204
+    second = client.post("/v1/auth/login",json=payload)
+    second_headers = {"Authorization":"Bearer "+second.json()["access_token"]}
+    assert client.get("/v1/tasks",headers=second_headers).status_code == 200
+
 def test_registration_rejects_short_password():
     response = client.post("/v1/auth/register", json={
         "email": f"{uuid4().hex}@example.com", "password": "short"

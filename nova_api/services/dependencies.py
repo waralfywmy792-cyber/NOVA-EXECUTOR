@@ -1,11 +1,11 @@
 from typing import Annotated
-from fastapi import Depends
+from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 from sqlalchemy.orm import Session
-from fastapi import HTTPException
 from nova_api.db import get_db
-from nova_api.models import User
-from nova_api.services.auth import read_access_token
+from nova_api.models import User, RevokedAccessToken
+from nova_api.services.auth import read_access_token, access_token_fingerprint
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -15,7 +15,13 @@ def current_user(
 ) -> User:
     if credentials is None or credentials.scheme.casefold() != "bearer":
         raise HTTPException(status_code=401, detail="Sign in to access this resource.")
-    user_id = read_access_token(credentials.credentials)
+    raw_token = credentials.credentials
+    user_id = read_access_token(raw_token)
+    revoked = db.scalar(select(RevokedAccessToken.id).where(
+        RevokedAccessToken.token_hash == access_token_fingerprint(raw_token)
+    ))
+    if revoked is not None:
+        raise HTTPException(status_code=401, detail="This access token has been revoked. Sign in again.")
     user = db.get(User, user_id)
     if user is None or not user.is_active:
         raise HTTPException(status_code=401, detail="Account is unavailable.")

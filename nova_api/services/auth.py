@@ -1,10 +1,11 @@
-"""Password hashing and signed bearer-token helpers using Python's standard library."""
+"""Password hashing, signed access tokens, and revocation fingerprints."""
 import base64
 import hashlib
 import hmac
 import json
 import secrets
 import time
+from datetime import datetime, timezone
 from fastapi import HTTPException, status
 from nova_api.config import settings
 
@@ -57,3 +58,14 @@ def read_access_token(token: str) -> str:
         raise
     except Exception as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired access token.") from exc
+
+def access_token_expiry(token: str) -> datetime:
+    try:
+        payload = token.split(".")[1]
+        claims = json.loads(_unb64(payload))
+        return datetime.fromtimestamp(int(claims["exp"]), tz=timezone.utc)
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Invalid access token.") from exc
+
+def access_token_fingerprint(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
