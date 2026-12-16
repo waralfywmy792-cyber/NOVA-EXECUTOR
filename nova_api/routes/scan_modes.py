@@ -78,6 +78,21 @@ def revoke_scan_authorization(
     return svc.public_authorization(record)
 
 
+@router.post("/scan-modes/real/scan")
+def real_scan(
+    payload: RealScanGatePayload,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        result = svc.real_passive_scan(db, user, payload.target)
+    except svc.ScanModeError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not result["allowed"]:
+        raise HTTPException(status_code=403, detail=result["reply_ar"])
+    return result
+
+
 @router.post("/scan-modes/real/gate")
 def real_scan_gate(
     payload: RealScanGatePayload,

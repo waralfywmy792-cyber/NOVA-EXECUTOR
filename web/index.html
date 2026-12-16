@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#090711"><meta name="description" content="NOVA EXECUTOR — human-controlled AI workspace: agents, approvals, tools, sandbox and a read-only browser agent. Nothing external runs without your approval."><meta name="color-scheme" content="dark"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="NOVA"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/web/icon.svg" type="image/svg+xml"><title>NOVA EXECUTOR</title><link rel="stylesheet" href="/web/app.css">
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#090711"><meta name="description" content="VORX - افحص موقعك! فحص حقيقي بإذن مكتوب مسجل."><meta name="color-scheme" content="dark"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="NOVA"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/web/icon.svg" type="image/svg+xml"><title>VORX - افحص موقعك!</title><link rel="stylesheet" href="/web/app.css">
 <style>
 /* Toast, shortcut help, mobile navigation and reduced-motion rules.
    Kept inline after app.css so cascade order is unchanged. */
@@ -312,7 +312,26 @@
 </style></head>
 <body><a class="skip-link" href="#main-content">Skip to main content</a><main class="shell"><aside class="sidebar" aria-label="Workspace sections"><div class="brand"><span class="brand-mark">N</span><div><b>NOVA</b><small>EXECUTOR</small></div></div><div class="side-label">WORKSPACE</div>
 <button class="nav active" data-panel="command-panel">◈ <span>Command Center</span></button><button class="nav" data-panel="chat-panel">✧ <span>AI Conversation</span></button><button class="nav" data-panel="agents-panel">⌘ <span>Agent Network</span><em>10</em></button><button class="nav" data-panel="command-panel" data-scroll="history">▤ <span>Task History</span></button><button class="nav" data-panel="vault-panel">⬡ <span>Vault & Integrations</span></button><button class="nav" data-panel="tools-panel">⚒ <span>Tools</span></button><button class="nav" type="button" data-panel="sandbox-panel">⌗ <span>Sandbox</span></button><button class="nav" data-panel="memory-panel">✦ <span>Memory</span></button><button class="nav" data-panel="dispatch-panel">⇶ <span>Agent Dispatch</span></button><button class="nav" data-panel="approvals-panel">✓ <span>Approvals</span></button><button class="nav" data-panel="browser-panel">◎ <span>Browser Agent</span></button><button class="nav" data-panel="sessions-panel">⛉ <span>Sessions & Recovery</span></button><button class="nav" data-panel="workspace-panel">⚙ <span>Settings & Data</span></button><div class="side-bottom"><span class="status-dot" aria-hidden="true"></span> Core API <b id="api-status" role="status" aria-live="polite">Checking</b></div></aside>
-<section class="main" id="main-content" tabindex="-1" aria-label="Workspace content"><header><div><div class="eyebrow">PERSONAL AI OPERATIONS</div><h1>Command Center</h1></div><button class="profile" id="profile" type="button">Guest workspace</button></header>
+<section class="main" id="main-content" tabindex="-1" aria-label="Workspace content"><header><div><div class="eyebrow">VORX · وضع حقيقي</div><h1>VORX - افحص موقعك!</h1></div><button class="profile" id="profile" type="button">Guest workspace</button></header>
+<section class="welcome" id="real-scan-hero"><div><div class="eyebrow">وضع حقيقي · الأساسي</div><h2>VORX - افحص موقعك!</h2><p>ادخل اسم الموقع، وافحص!</p><form id="real-scan-form" class="vault-form"><label for="real-scan-target">اسم الموقع</label><input id="real-scan-target" type="text" inputmode="url" autocomplete="off" maxlength="320" placeholder="example.com" required><button id="real-scan-run" type="submit">افحص!</button></form><p class="field-hint">الفحص الحقيقي للشركات يحتاج إذناً مكتوباً مسجلاً للهدف نفسه. من غير إذن: لا! هات إذن مكتوب الأول.</p><pre id="real-scan-output" aria-live="polite"></pre><p><a class="text-button" href="#training-lab-section">جرب في مختبر تدريب</a></p></div><div class="orb"><div class="orb-core">V</div></div></section>
+<script>
+document.getElementById('real-scan-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const out = document.getElementById('real-scan-output');
+  const token = sessionStorage.getItem('nova_access_token') || '';
+  if (!token) { out.textContent = 'سجل دخولك الأول، وبعدها افحص بإذن مكتوب مسجل.'; return; }
+  out.textContent = 'بفحص...';
+  try {
+    const res = await fetch('/v1/scan-modes/real/scan', {method:'POST',
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+      body: JSON.stringify({target: document.getElementById('real-scan-target').value})});
+    const data = await res.json();
+    out.textContent = res.ok
+      ? data.summary_ar + '\n' + data.findings.map(f => '- [' + f.severity + '] ' + f.title_ar).join('\n')
+      : (data.detail || 'الفحص متعملش.');
+  } catch (e) { out.textContent = 'الفحص متعملش: مشكلة اتصال.'; }
+});
+</script>
 <section class="auth-panel" id="auth-panel"><div class="eyebrow">SECURE WORKSPACE ACCESS</div><h2 id="auth-title">Welcome to NOVA</h2><p id="auth-description">Create your account or sign in to access your private workspace.</p><form id="auth-form"><label for="email">EMAIL</label><input id="email" type="email" autocomplete="email" required maxlength="320" placeholder="you@example.com"><label for="password">PASSWORD</label><input id="password" type="password" autocomplete="current-password" required minlength="12" maxlength="128" placeholder="At least 12 characters" aria-describedby="password-hint"><p class="field-hint" id="password-hint">At least 12 characters. Use a password you do not reuse elsewhere.</p><button id="auth-submit" type="submit">Sign in</button></form><button class="text-button" id="auth-switch" type="button">New here? Create an account</button>
 <form id="reset-request-form" class="vault-form"><label for="reset-email">FORGOT PASSWORD</label><input id="reset-email" type="email" autocomplete="email" maxlength="320" placeholder="you@example.com"><button type="submit">Request reset link</button></form>
 <form id="reset-confirm-form" class="vault-form"><label for="reset-token">RESET TOKEN FROM EMAIL</label><input id="reset-token" autocomplete="off" maxlength="200"><label for="reset-password">NEW PASSWORD</label><input id="reset-password" type="password" autocomplete="new-password" minlength="12" maxlength="128"><button type="submit">Set new password</button></form>
@@ -576,7 +595,7 @@ document.getElementById('quickreply-run').addEventListener('click', async () => 
 
 <section id="crypto-section" class="card">
   <h2>ENCRYPTION · نظام التشفير</h2>
-  <p>شفر نص بمفتاحك الخاص، وفك تشفيره، ودوّر المفتاح. جرّب ببيانات مختبر تدريب بس.</p>
+  <p>شفر نص بمفتاحك الخاص، وفك تشفيره، ودوّر المفتاح. استخدم بيانات آمنة.</p>
   <textarea id="crypto-input" rows="3" placeholder="مثال تدريبي: رسالة تجربة سرية"></textarea>
   <button id="crypto-key" type="button">اعمل مفتاحي</button>
   <button id="crypto-encrypt" type="button">شفر</button>
@@ -619,8 +638,7 @@ document.getElementById('crypto-decrypt').addEventListener('click', async () => 
 
 <section id="vorx-section" class="card">
   <h2>VORX · النظام الرئيسي</h2>
-  <p>VORX بيربط الأنظمة: اكتب أمر مركب زي «نقي وشفر وامسح بالرادار» وهيتنفذ بالترتيب الآمن. جرّب ببيانات مختبر تدريب بس.</p>
-  <p><strong>وضع تدريب:</strong> للتعلم بس، في مختبر تدريب. ده فحص تدريب، في مختبر تدريب، مش فحص حقيقي.</p>
+  <p>VORX بيربط الأنظمة: اكتب أمر مركب زي «نقي وشفر وامسح بالرادار» وهيتنفذ بالترتيب الآمن. استخدم بيانات آمنة.</p>
   <p><strong>وضع حقيقي:</strong> للشركات الحقيقية، ولازم إذن مكتوب مسجل قبل أي فحص. من غير إذن: لا! هات إذن مكتوب الأول.</p>
   <input id="vorx-command" type="text" placeholder="مثال: نقي النص وشفره وامسح بالرادار">
   <textarea id="vorx-text" rows="3" placeholder="مثال تدريبي: كلمة السر: تجربة1234 وبريدي demo@example.com"></textarea>
@@ -754,3 +772,10 @@ document.getElementById('codeview-list').addEventListener('click', async () => {
     : (data.detail || 'اترفضت القائمة.');
 });
 </script>
+
+<details id="training-lab-section" class="card">
+  <summary>جرب في مختبر تدريب</summary>
+  <h2>مختبر تدريب</h2>
+  <p><strong>وضع تدريب:</strong> للتعلم بس، في مختبر تدريب. ده فحص تدريب، في مختبر تدريب، مش فحص حقيقي.</p>
+  <p>القسم الجانبي ده للتعلم فقط. الواجهة الرئيسية والوضع الأساسي للفحص الحقيقي بإذن مكتوب.</p>
+</details>

@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -31,20 +32,24 @@ class ScanModeError(ValueError):
 
 
 def modes() -> dict:
+    """Real mode is the product default; training is a side section."""
     return {
-        "training": {
-            "id": "training",
-            "name_ar": "وضع تدريب",
-            "scope_ar": "للتعلم بس، في مختبر تدريب.",
-            "banner_ar": TRAINING_BANNER_AR,
-            "is_real_scan": False,
-        },
+        "default_mode": "real",
         "real": {
             "id": "real",
             "name_ar": "وضع حقيقي",
             "scope_ar": "للشركات الحقيقية، ولازم إذن مكتوب مسجل قبل أي فحص.",
             "requires_written_permission": True,
             "is_real_scan": True,
+            "is_default": True,
+        },
+        "training": {
+            "id": "training",
+            "name_ar": "وضع تدريب",
+            "scope_ar": "للتعلم بس، في مختبر تدريب.",
+            "banner_ar": TRAINING_BANNER_AR,
+            "is_real_scan": False,
+            "is_default": False,
         },
     }
 
@@ -201,4 +206,98 @@ def real_scan_gate(db: Session, user: User, target: str) -> dict:
             "الإذن المكتوب مسجل وساري للهدف ده. ده وضع حقيقي، "
             "ولسه مفيش فحص اتنفذ في الخطوة دي."
         ),
+    }
+
+
+def _header_findings(headers) -> list[dict]:
+    """Passive findings from response headers only; no probing."""
+    lower = {str(k).lower(): str(v) for k, v in dict(headers).items()}
+    checks = [
+        ("strict-transport-security", "missing-hsts", "medium",
+         "غياب HSTS", "هيدر Strict-Transport-Security مش موجود."),
+        ("content-security-policy", "missing-csp", "medium",
+         "غياب CSP", "هيدر Content-Security-Policy مش موجود."),
+        ("x-content-type-options", "missing-xcto", "low",
+         "غياب X-Content-Type-Options", "الهيدر مش موجود."),
+        ("referrer-policy", "missing-referrer-policy", "low",
+         "غياب Referrer-Policy", "الهيدر مش موجود."),
+        ("permissions-policy", "missing-permissions-policy", "low",
+         "غياب Permissions-Policy", "الهيدر مش موجود."),
+    ]
+    findings = [
+        {"id": code, "severity": severity, "title_ar": title,
+         "detail_ar": detail}
+        for header, code, severity, title, detail in checks
+        if header not in lower
+    ]
+    if "x-frame-options" not in lower and "frame-ancestors" not in lower.get(
+            "content-security-policy", ""):
+        findings.append({
+            "id": "missing-clickjacking-protection", "severity": "low",
+            "title_ar": "غياب حماية Clickjacking",
+            "detail_ar": "مفيش X-Frame-Options ولا frame-ancestors.",
+        })
+    cookie = lower.get("set-cookie", "")
+    if cookie:
+        for flag, code in (("secure", "cookie-without-secure"),
+                           ("httponly", "cookie-without-httponly"),
+                           ("samesite", "cookie-without-samesite")):
+            if flag not in cookie.lower():
+                findings.append({
+                    "id": code, "severity": "medium",
+                    "title_ar": f"كوكي من غير {flag}",
+                    "detail_ar": "راجع أعلام حماية الكوكي.",
+                })
+    if "server" in lower:
+        findings.append({
+            "id": "server-header-disclosure", "severity": "info",
+            "title_ar": "هيدر Server ظاهر",
+            "detail_ar": "اسم الخادم ظاهر في الرد.",
+        })
+    return findings
+
+
+def real_passive_scan(db: Session, user: User, target: str, *,
+                      transport=None, resolver=None,
+                      allowlist: list[str] | None = None) -> dict:
+    """Run one authorized, passive HTTPS header scan.
+
+    Written permission for the exact target is checked first.  The
+    outbound request then still has to pass the integration allowlist
+    and SSRF validation; there is no substitute or simulated result.
+    """
+    gate = real_scan_gate(db, user, target)
+    if not gate["allowed"]:
+        return {**gate, "findings": []}
+    from nova_api.services.integrations import IntegrationError, validate_url
+
+    host = normalize_target(target)
+    url = f"https://{host}/"
+    try:
+        validate_url(url, allowlist, resolver)
+        with httpx.Client(transport=transport, timeout=10,
+                          follow_redirects=False) as client:
+            response = client.get(url, headers={
+                "User-Agent": "NOVA-EXECUTOR-VORX/1.0",
+                "Accept": "text/html,*/*;q=0.5",
+            })
+    except (IntegrationError, httpx.HTTPError) as exc:
+        raise ScanModeError(
+            "الفحص الحقيقي متعملش: " + str(exc)) from exc
+    findings = _header_findings(response.headers)
+    db.add(AuditEvent(
+        user_id=user.id, event_type="real_scan.passive_completed",
+        details={"target": host, "status": response.status_code,
+                 "findings": len(findings)},
+    ))
+    db.commit()
+    return {
+        "mode": "real", "allowed": True, "scan_performed": True,
+        "is_real_scan": True, "target": host,
+        "status_code": response.status_code,
+        "findings": findings, "findings_count": len(findings),
+        "authorization": gate["authorization"],
+        "summary_ar": (
+            f"فحص حقيقي سلبي اكتمل لـ {host}: "
+            f"{len(findings)} ملاحظة من هيدرز الرد."),
     }

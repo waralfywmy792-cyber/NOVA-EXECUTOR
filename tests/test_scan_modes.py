@@ -142,3 +142,71 @@ def test_scan_modes_endpoint_separates_training_and_real():
     assert modes["training"]["banner_ar"] == TRAINING_BANNER
     assert modes["training"]["is_real_scan"] is False
     assert modes["real"]["requires_written_permission"] is True
+
+
+def test_real_mode_is_default_and_homepage_is_real_scan_first():
+    modes = client.get("/v1/scan-modes", headers=_headers()).json()["modes"]
+    assert modes["default_mode"] == "real"
+    assert modes["real"]["is_default"] is True
+    assert modes["training"]["is_default"] is False
+    html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    assert "<title>VORX - افحص موقعك!</title>" in html
+    assert "ادخل اسم الموقع، وافحص!" in html
+    assert 'id="real-scan-form"' in html
+    assert "جرب في مختبر تدريب" in html
+    hero = html.split('id="real-scan-hero"', 1)[1].split(
+        'id="auth-panel"', 1)[0]
+    assert "ده فحص تدريب" not in hero
+    assert "وضع حقيقي" in hero
+    training = html.split('id="training-lab-section"', 1)[1]
+    assert TRAINING_BANNER in training
+
+
+def test_real_passive_scan_requires_permission_then_scans_headers():
+    import httpx
+    from nova_api.db import SessionLocal
+    from nova_api.models import User
+    from nova_api.services import scan_modes as svc
+    from sqlalchemy import select
+
+    headers = _headers()
+    refused = client.post("/v1/scan-modes/real/scan", json={
+        "target": "company.example",
+    }, headers=headers)
+    assert refused.status_code == 403
+    assert "هات إذن مكتوب الأول" in refused.text
+
+    now = datetime.now(timezone.utc)
+    created = client.post("/v1/scan-authorizations", json={
+        "company_name": "شركة مسجلة للإذن",
+        "target": "company.example",
+        "written_permission_reference": "PERMISSION-2026-002",
+        "scope": "فحص سلبي للهيدرز فقط",
+        "valid_from": (now - timedelta(hours=1)).isoformat(),
+        "valid_until": (now + timedelta(days=1)).isoformat(),
+    }, headers=headers)
+    assert created.status_code == 201, created.text
+
+    def handler(request):
+        return httpx.Response(200, headers={
+            "content-type": "text/html",
+            "set-cookie": "session=abc; Path=/",
+            "server": "ExampleServer",
+        }, text="<html></html>")
+
+    with SessionLocal() as db:
+        user = db.scalars(select(User).order_by(
+            User.created_at.desc())).first()
+        result = svc.real_passive_scan(
+            db, user, "company.example",
+            transport=httpx.MockTransport(handler),
+            resolver=lambda host: ["93.184.216.34"],
+            allowlist=["company.example"],
+        )
+    assert result["mode"] == "real"
+    assert result["scan_performed"] is True
+    assert result["is_real_scan"] is True
+    ids = {item["id"] for item in result["findings"]}
+    assert "missing-hsts" in ids
+    assert "missing-csp" in ids
+    assert "cookie-without-secure" in ids
