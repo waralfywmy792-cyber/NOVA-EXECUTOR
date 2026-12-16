@@ -557,3 +557,19 @@ def test_result_and_output_shapes():
         run_sandbox("x = " + "1" * 5000)
     with pytest.raises(SandboxError):
         run_sandbox("def broken(:")
+
+
+def test_sandbox_limits_and_validation_without_running():
+    from nova_api.services.sandbox import sandbox_limits, validate_sandbox_code
+
+    limits = sandbox_limits()
+    assert limits["imports_allowed"] is False
+    assert limits["network_allowed"] is False
+    assert limits["max_code_chars"] == 4000
+
+    report = validate_sandbox_code("x = 1\nprint(x)")
+    assert report["valid"] is True
+    assert report["statements"] == 2
+
+    with pytest.raises(SandboxError):
+        validate_sandbox_code("import os")

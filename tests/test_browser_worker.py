@@ -169,3 +169,141 @@ def test_stale_task_fails_when_attempts_exhausted(monkeypatch):
         task = db.get(Task, task_id)
         assert task.status == "failed"
         assert task.stage == "stale_attempts_exhausted"
+
+
+RICH_HTML = """<html lang="ar"><head><title>صفحة غنية</title>
+<meta charset="utf-8">
+<meta name="description" content="وصف الصفحة">
+<meta name="author" content="NOVA Team">
+<meta name="keywords" content="nova, browser, agent">
+<meta name="robots" content="index,follow">
+<meta property="og:title" content="OG Title">
+<meta property="og:image" content="https://example.com/cover.png">
+<meta name="twitter:card" content="summary">
+<link rel="canonical" href="/canonical-page">
+<base href="https://example.com/docs/">
+</head><body>
+<h1>Main heading</h1><h2>Section <em>one</em></h2><h3>Deep</h3>
+<p>Some readable words for counting purposes here.</p>
+<a href="guide.html" rel="noopener">Guide</a>
+<a href="guide.html">Guide duplicate</a>
+<a href="https://other.example.net/x">External</a>
+<a href="mailto:a@example.com">Mail</a>
+<img src="pic.png" alt="A picture">
+<img src="data:image/png;base64,AAAA" alt="inline">
+<form action="/submit"><input name="q"></form>
+<table><tr><td>cell</td></tr></table>
+</body></html>"""
+
+
+def test_extract_page_rich_structure():
+    page = extract_page(RICH_HTML, "https://example.com/start")
+    assert page["title"] == "صفحة غنية"
+    assert page["description"] == "وصف الصفحة"
+    assert page["author"] == "NOVA Team"
+    assert page["keywords"] == ["nova", "browser", "agent"]
+    assert page["robots"] == "index,follow"
+    assert page["language"] == "ar"
+    assert page["charset"] == "utf-8"
+    # <base> rebases the canonical link and relative anchors/images.
+    assert page["canonical_url"] == "https://example.com/canonical-page"
+    assert page["open_graph"]["title"] == "OG Title"
+    assert page["twitter"]["card"] == "summary"
+    assert page["headings"] == [
+        {"level": 1, "text": "Main heading"},
+        {"level": 2, "text": "Section one"},
+        {"level": 3, "text": "Deep"},
+    ]
+    urls = [link["url"] for link in page["links"]]
+    assert urls == ["https://example.com/docs/guide.html",
+                    "https://other.example.net/x"]
+    assert page["links"][0]["text"] == "Guide"  # first anchor text wins
+    assert page["links"][0]["rel"] == "noopener"
+    assert page["links"][0]["internal"] is True
+    assert page["links"][1]["internal"] is False
+    assert page["links_seen"] == 3
+    assert page["links_truncated"] is False
+    assert page["images"] == [
+        {"url": "https://example.com/docs/pic.png", "alt": "A picture"}]
+    assert page["forms"] == 1 and page["tables"] == 1
+    assert page["word_count"] > 10
+    assert page["reading_time_minutes"] > 0
+
+
+def test_extract_page_caps_and_unclosed_markup():
+    many_links = "".join(
+        f'<a href="/p{i}">link {i}</a>' for i in range(20))
+    page = extract_page(f"<body>{many_links}<a href='/last'>unclosed",
+                        "https://example.com/", max_links=5)
+    assert len(page["links"]) == 5
+    assert page["links_seen"] == 21
+    assert page["links_truncated"] is True
+    headings = "".join(f"<h2>Heading {i}</h2>" for i in range(150))
+    page = extract_page(headings, "https://example.com/")
+    assert len(page["headings"]) == 100
+    long_text = "<p>" + ("word " * 500) + "</p>"
+    page = extract_page(long_text, "https://example.com/", max_text=100)
+    assert len(page["text"]) == 100 and page["text_truncated"] is True
+    assert page["word_count"] == 500
+
+
+def test_extract_page_title_falls_back_to_open_graph():
+    page = extract_page(
+        '<meta property="og:title" content="Only OG"><p>body</p>',
+        "https://example.com/")
+    assert page["title"] == "Only OG"
+    assert page["description"] == ""
+
+
+def test_fetch_page_plain_text_keeps_shape():
+    transport = httpx.MockTransport(lambda request: httpx.Response(
+        200, text="plain hello world",
+        headers={"content-type": "text/plain; charset=utf-8"}))
+    safe = SafeHttpClient(allowlist=["example.com"], transport=transport,
+                          resolver=lambda host: ["93.184.216.34"])
+    page = fetch_page("https://example.com/notes.txt", client=safe)
+    assert page["is_html"] is False
+    assert page["text"] == "plain hello world"
+    assert page["links"] == [] and page["headings"] == []
+    assert page["word_count"] == 3
+
+
+def test_fetch_page_rejects_bad_url_and_http_error():
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(404, text="nope"))
+    safe = SafeHttpClient(allowlist=["example.com"], transport=transport,
+                          resolver=lambda host: ["93.184.216.34"])
+    with pytest.raises(Exception, match="HTTP 404"):
+        fetch_page("https://example.com/missing", client=safe)
+    with pytest.raises(Exception, match="https"):
+        fetch_page("http://example.com/", client=safe)
+    with pytest.raises(Exception, match="whitespace"):
+        fetch_page("https://example.com/a b", client=safe)
+
+
+def test_browser_policy_and_validate_endpoints(monkeypatch):
+    monkeypatch.setattr(settings, "integration_allowed_hosts", "example.com")
+    monkeypatch.setattr("nova_api.routes.browser.dns_resolver",
+                        lambda host: ["93.184.216.34"])
+    assert client.get("/v1/browser/policy").status_code == 401
+    headers = _headers()
+    policy = client.get("/v1/browser/policy", headers=headers)
+    assert policy.status_code == 200
+    body = policy.json()
+    assert body["configured"] is True
+    assert body["allowlisted_hosts"] == 1
+    assert "example.com" not in policy.text  # host names stay private
+    ok = client.post("/v1/browser/validate", headers=headers,
+                     json={"url": "https://example.com/page"})
+    assert ok.status_code == 200
+    assert ok.json()["valid"] is True
+    assert ok.json()["host"] == "example.com"
+    assert ok.json()["fetched"] is False
+    # Validation created no approval.
+    assert client.get("/v1/approvals", headers=headers).json() == []
+    bad = client.post("/v1/browser/validate", headers=headers,
+                      json={"url": "https://evil.example.net/"})
+    assert bad.status_code == 400
+    private = client.post("/v1/browser/validate", headers=headers,
+                          json={"url": "https://127.0.0.1/admin"})
+    assert private.status_code == 400

@@ -17,7 +17,7 @@ NOVA EXECUTOR is an in-development, human-controlled AI task platform. It is not
 - NOVA VAULT rotation and revocation; revoked keys stop being used immediately.
 - Tool Registry with per-tool permissions/risk; high-risk tools need human approval and run exactly once.
 - Isolated sandbox for safe Python snippets, long-term per-user memory, and multi-agent dispatch with step tracking.
-- Read-only browser agent: approved, allowlisted HTTPS pages only, returning title/text/links. See docs/API.md.
+- Read-only browser agent: approved, allowlisted HTTPS pages only, returning title, description, headings, text, images, metadata and deduplicated internal/external links. See docs/API.md.
 - Stronger worker queue: priorities, exponential retry backoff in the database, staged progress, cancellation, stale recovery.
 
 ## Local setup
@@ -52,3 +52,95 @@ Deploy the web/API service with railway.json and Dockerfile. Create a second Rai
 Registration is currently open. Before public launch, add email verification, registration throttling, login rate limits, password reset, token revocation, stronger session controls, CSRF protections for browser sessions, and abuse monitoring. Store NOVA_AUTH_SECRET, NOVA_AI_API_KEY, database credentials, and NOVA_VAULT_ENCRYPTION_KEY only in the server's private environment. Back up PostgreSQL and use persistent storage if running SQLite.
 
 The worker pipeline is model-backed but has no external tools, autonomous browser, isolated command executor, payment/messaging integrations, or native Android/iOS application. Approval records are consent records only and do not authorize any actual operation by a worker. The initial text classifier is not a security boundary. Do not expose this service publicly with sensitive privileges until the remaining controls and a security review are complete.
+
+## Browser agent and outbound integrations (operations)
+
+Outbound fetching is off until the owner allowlists hosts. Nothing is
+fetched without a human approval, and an approved fetch runs exactly once.
+
+```bash
+# Exact hosts and/or subdomain wildcards, comma separated. A wildcard
+# covers subdomains at any depth, never the apex itself.
+NOVA_INTEGRATION_ALLOWED_HOSTS=example.com,*.docs.example.org
+NOVA_INTEGRATION_TIMEOUT_SECONDS=10
+NOVA_INTEGRATION_MAX_RESPONSE_BYTES=262144
+```
+
+Rules enforced on every outbound request (`nova_api/services/integrations.py`):
+
+- HTTPS only, port 443 only, no embedded credentials, no redirects followed.
+- The host must be allowlisted and resolve **only** to public addresses.
+  Private, loopback, link-local (including the cloud metadata address),
+  CGNAT `100.64.0.0/10`, documentation/benchmark ranges, IPv4-mapped IPv6,
+  6to4, Teredo and NAT64 forms are all refused, as are `localhost`,
+  `.local`/`.internal` names and malformed host labels. One non-public DNS
+  answer refuses the whole request (DNS-rebinding defence).
+- Response size and time are hard-capped; a declared `Content-Length`
+  above the cap is refused before the body is read.
+- Only safe response headers are surfaced (`content-type`, `etag`, …);
+  `Set-Cookie` and friends never reach API responses or logs.
+
+Endpoints:
+
+| Endpoint | Auth | Purpose |
+|---|---|---|
+| `GET /v1/browser/policy` | yes | Limits and allowlist **count** (host names stay private) |
+| `POST /v1/browser/validate` | yes | Pre-flight a URL: shape + allowlist + SSRF, no fetch, no approval |
+| `POST /v1/browser/fetch` | yes | Creates a pending approval, returns 403 with its id |
+| `POST /v1/approvals/{id}/execute` | yes | After approval, fetches exactly once |
+
+Extraction is a pure HTML parse: scripts never run, forms are counted but
+never submitted, `<base href>` is honoured, duplicate links keep the first
+anchor text, and non-HTML responses return bounded plain text with the
+same result shape (`is_html: false`).
+
+## Health, metrics, tools and sandbox endpoints
+
+| Endpoint | Auth | Notes |
+|---|---|---|
+| `GET /health`, `GET /health/live` | no | Liveness only; never touches the database |
+| `GET /ready`, `GET /health/ready` | no | Real `SELECT 1` + latency; **503** when the database is down |
+| `GET /v1/metrics` | yes | Runtime, workspace totals, error rate, tool/sandbox/integration summaries |
+| `GET /v1/tools?q=&category=&risk=&requires_approval=` | yes | Filtered registry plus summary counts |
+| `GET /v1/tools/summary`, `GET /v1/tools/{name}` | yes | Counts only / one tool's public contract |
+| `POST /v1/tools/{name}/run` | yes | Safe tools run now; high-risk tools create an approval |
+| `GET /v1/sandbox/limits` | yes | The enforced sandbox bounds, for honest UI copy |
+| `POST /v1/sandbox/check` | yes | Syntax-only pre-flight; names blocked imports, executes nothing |
+| `POST /v1/sandbox/run` | yes | Restricted interpreter: no imports, files or network |
+
+`/ready` also reports configuration as booleans/counts only (auth secret
+set, AI provider chosen, vault key set, allowlist size, email provider
+chosen). Missing optional configuration appears under `degraded` without
+failing readiness. Secret values and allowlisted host names are never
+included in health, metrics, policy or audit output; tool audits record
+argument **keys**, never values.
+
+Point orchestrator liveness probes at `/health` and readiness/load-balancer
+checks at `/ready`. Do not use `/ready` for liveness: a database outage
+would restart healthy processes instead of just pausing traffic.
+
+## Troubleshooting
+
+| Symptom | Likely cause | Check |
+|---|---|---|
+| Browser panel says reading is switched off | Empty allowlist | Set `NOVA_INTEGRATION_ALLOWED_HOSTS`, restart, `GET /v1/browser/policy` |
+| `host is not allowlisted` | Host (or its apex) not listed | Wildcards never cover the apex; list it explicitly |
+| `host resolves to a non-public address` | DNS returns private/CGNAT/metadata address | Fix the host's DNS; this refusal is intentional |
+| `redirects are not followed` | Page answers 3xx | Allowlist and request the final HTTPS URL directly |
+| `response exceeds size limit` | Page larger than the cap | Raise `NOVA_INTEGRATION_MAX_RESPONSE_BYTES` deliberately |
+| `/ready` returns 503 | Database unreachable | `database_latency_ms`, `NOVA_DATABASE_URL`, provider status |
+| `/ready` lists `degraded` items | Optional config missing | Set the named provider/key; API still serves other features |
+| Tool run returns 403 | High-risk tool | Approve it in Approvals, then execute exactly once |
+| Sandbox refuses code | Import/file/network attempt or limits | `POST /v1/sandbox/check` explains before running |
+
+## Verification
+
+```bash
+python -m pytest tests/test_browser_worker.py tests/test_security_perf.py   tests/test_approvals_integrations.py -q
+node --check web/service-worker.js
+curl -s localhost:8000/health
+curl -s localhost:8000/ready
+```
+
+The browser/integration tests use mocked transports and resolvers; no test
+makes a real external connection.

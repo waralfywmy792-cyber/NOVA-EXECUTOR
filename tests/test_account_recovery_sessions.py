@@ -181,3 +181,126 @@ def test_long_term_memory_is_injected_into_chat(monkeypatch):
     assert response.status_code == 200, response.text
     assert "هدف صابر" in captured["system_prompt"]
     assert "100 ملف" in captured["system_prompt"]
+
+
+# --- Weak reset choices, email templates, delivery payload -----------------
+
+from nova_api.services import email as email_service
+
+
+def test_weak_new_password_does_not_burn_reset_token(monkeypatch):
+    email, _ = _register()
+    sent = _capture_delivery(monkeypatch)
+    client.post("/v1/auth/password-reset/request", json={"email": email})
+    weak = client.post("/v1/auth/password-reset/confirm", json={
+        "token": sent["password_reset"], "new_password": "password123456",
+    })
+    assert weak.status_code == 422
+    # The same link still works with a strong password.
+    strong = client.post("/v1/auth/password-reset/confirm", json={
+        "token": sent["password_reset"],
+        "new_password": "NOVA-stronger-password-2026!",
+    })
+    assert strong.status_code == 204
+    assert client.post("/v1/auth/login", json={
+        "email": email, "password": "NOVA-stronger-password-2026!",
+    }).status_code == 200
+
+
+def test_account_email_templates_are_bilingual_and_escaped():
+    link = "https://example.com/?reset_token=abc&next=<script>"
+    rendered = email_service.render_account_email("password_reset", link)
+    assert "Reset your NOVA EXECUTOR password" in rendered["subject"]
+    assert "إعادة تعيين" in rendered["text"]
+    assert "works once" in rendered["text"]
+    assert "<script>" not in rendered["html"]
+    assert "&lt;script&gt;" in rendered["html"]
+    verify = email_service.render_account_email(
+        "email_verify", "https://example.com/?verify_token=xyz")
+    assert "أكّد عنوان البريد" in verify["text"]
+    try:
+        email_service.render_account_email("unknown", link)
+        raise AssertionError("unknown purpose must raise")
+    except ValueError:
+        pass
+
+
+def test_security_notice_templates_carry_no_token():
+    notice = email_service.render_security_notice(
+        "vault_rotation_reminder", "Label: <b>default</b>")
+    assert "rotation" in notice["subject"]
+    assert "تدوير" in notice["text"]
+    assert "<b>default</b>" not in notice["html"]
+    assert "token" not in notice["text"].casefold()
+    changed = email_service.render_security_notice("password_changed")
+    assert "signed out" in changed["text"]
+
+
+def test_mask_email_hides_local_part():
+    assert email_service.mask_email("sabir@example.com") == \
+        "sa***@example.com"
+    assert email_service.mask_email("a@example.com") == "a***@example.com"
+    assert email_service.mask_email("not-an-email") == "***"
+    assert email_service.mask_email("") == "***"
+
+
+def test_delivery_sends_text_and_html_via_provider(monkeypatch):
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        captured.update(url=url, headers=headers, json=json)
+        return FakeResponse()
+
+    monkeypatch.setattr(email_service.httpx, "post", fake_post)
+    monkeypatch.setattr(settings, "email_provider", "resend")
+    monkeypatch.setattr(settings, "email_api_key", "test-provider-key")
+    monkeypatch.setattr(settings, "email_from", "NOVA <no-reply@example.com>")
+    try:
+        status_text = email_service.deliver_account_token(
+            "owner@example.com", "password_reset", "raw-token-value")
+        assert status_text == "sent"
+        payload = captured["json"]
+        assert payload["to"] == ["owner@example.com"]
+        assert "raw-token-value" in payload["text"]
+        assert "raw-token-value" in payload["html"]
+        assert payload["subject"].startswith("Reset your")
+        # The provider key travels in the header only, never the body.
+        assert "test-provider-key" not in str(payload)
+        notice = email_service.deliver_security_notice(
+            "owner@example.com", "new_device_login")
+        assert notice == "sent"
+        assert "raw-token-value" not in str(captured["json"])
+    finally:
+        monkeypatch.setattr(settings, "email_provider", "none")
+        monkeypatch.setattr(settings, "email_api_key", None)
+
+
+def test_delivery_rejects_bad_recipient_before_provider(monkeypatch):
+    monkeypatch.setattr(settings, "email_provider", "resend")
+    monkeypatch.setattr(settings, "email_api_key", "test-provider-key")
+    monkeypatch.setattr(settings, "email_from", "NOVA <no-reply@example.com>")
+    try:
+        try:
+            email_service.deliver_account_token(
+                "not-an-email", "email_verify", "raw")
+            raise AssertionError("bad recipient must raise")
+        except email_service.EmailDeliveryError:
+            pass
+    finally:
+        monkeypatch.setattr(settings, "email_provider", "none")
+        monkeypatch.setattr(settings, "email_api_key", None)
+
+
+def test_sessions_of_other_user_are_never_listed():
+    _, owner = _register()
+    _, stranger = _register()
+    owner_ids = {s["id"] for s in client.get(
+        "/v1/auth/sessions", headers=_headers(owner)).json()["sessions"]}
+    stranger_ids = {s["id"] for s in client.get(
+        "/v1/auth/sessions", headers=_headers(stranger)).json()["sessions"]}
+    assert owner_ids and stranger_ids
+    assert owner_ids.isdisjoint(stranger_ids)

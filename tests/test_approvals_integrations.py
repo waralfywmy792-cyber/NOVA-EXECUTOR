@@ -135,3 +135,113 @@ def test_safe_http_size_cap_and_redirect_refusal():
                                  resolver=PUBLIC)
     with pytest.raises(IntegrationError, match="redirect"):
         client_http.get("https://example.com/redir")
+
+
+
+def test_is_public_ip_edge_ranges():
+    from nova_api.services.integrations import is_public_ip
+    assert is_public_ip("93.184.216.34") is True
+    assert is_public_ip("2606:4700:4700::1111") is True
+    for blocked in (
+        "100.64.1.1",          # CGNAT: is_private is False, still blocked
+        "100.127.255.254",
+        "0.0.0.0", "127.0.0.1", "10.1.2.3", "172.16.0.9", "192.168.1.1",
+        "169.254.169.254",     # cloud metadata link-local
+        "192.0.2.10", "198.51.100.7", "203.0.113.9",  # documentation
+        "198.18.0.5",          # benchmarking
+        "224.0.0.1", "255.255.255.255",
+        "::1", "fe80::1", "fd00::1", "ff02::1",
+        "::ffff:127.0.0.1",    # IPv4-mapped loopback
+        "::ffff:10.0.0.1",
+        "2002:7f00:0001::1",   # 6to4 embedding 127.0.0.1
+        "2001:db8::1", "64:ff9b::a9fe:a9fe",  # NAT64 embedding metadata IP
+        "not-an-ip", "", None,
+    ):
+        assert is_public_ip(blocked) is False, blocked
+
+
+def test_validate_url_ssrf_edge_cases():
+    allow = ["example.com", "*.trusted.test", "93.184.216.34"]
+    # Mixed public+private DNS answers poison the whole set.
+    with pytest.raises(IntegrationError):
+        validate_url("https://example.com/", allow,
+                     lambda h: ["93.184.216.34", "127.0.0.1"])
+    with pytest.raises(IntegrationError):
+        validate_url("https://example.com/", allow, lambda h: ["100.64.0.5"])
+    with pytest.raises(IntegrationError):
+        validate_url("https://example.com/", allow, lambda h: [])
+    with pytest.raises(IntegrationError):
+        validate_url("https://example.com/", allow, lambda h: ["garbage"])
+    def boom(host):
+        raise OSError("dns exploded")
+    with pytest.raises(IntegrationError):
+        validate_url("https://example.com/", allow, boom)
+    # Wildcard covers deep subdomains but never the apex itself.
+    assert validate_url("https://a.b.trusted.test/", allow, PUBLIC)
+    with pytest.raises(IntegrationError):
+        validate_url("https://trusted.test/", allow, PUBLIC)
+    # Look-alike hosts do not match.
+    with pytest.raises(IntegrationError):
+        validate_url("https://example.com.evil.test/", allow, PUBLIC)
+    with pytest.raises(IntegrationError):
+        validate_url("https://notexample.com/", allow, PUBLIC)
+    # Trailing dot and case are the same host.
+    assert validate_url("https://EXAMPLE.com./", allow, PUBLIC)
+    # Public IP literal works only when allowlisted; private never does.
+    assert validate_url("https://93.184.216.34/x", allow, PUBLIC)
+    with pytest.raises(IntegrationError):
+        validate_url("https://127.0.0.1/x", ["127.0.0.1"], PUBLIC)
+    with pytest.raises(IntegrationError):
+        validate_url("https://[::1]/x", ["::1"], PUBLIC)
+
+
+def test_validate_url_shape_edge_cases():
+    allow = ["example.com", "localhost", "printer.local", "bad_host.com"]
+    for bad in (
+        "https://example.com:99999/",        # port out of range
+        "https://example.com:abc/",          # non-numeric port
+        "https://example.com\\@evil.test/",  # backslash confusion
+        "https://example.com/a b",           # embedded space
+        " https://example.com/",             # leading whitespace
+        "https://localhost/",                # even when allowlisted
+        "https://printer.local/",            # mDNS suffix
+        "https://bad_host.com/",             # underscore label
+        "https://123.456/",                  # numeric TLD = IP in disguise
+        "ftp://example.com/",
+        "https:///path-only",
+        "",
+    ):
+        with pytest.raises(IntegrationError):
+            validate_url(bad, allow, PUBLIC)
+
+
+def test_allowlist_normalisation_fails_closed():
+    from nova_api.services.integrations import normalize_allowlist
+    assert normalize_allowlist([
+        "https://API.Example.com:443/path", "*.Trusted.Test", "example.com",
+        "example.com", "bad_label", "localhost", "", "  ",
+        "2606:4700:4700::1111",
+    ]) == ["api.example.com", "*.trusted.test", "example.com",
+           "2606:4700:4700::1111"]
+    assert normalize_allowlist(None) == []
+    assert normalize_allowlist(["*.*.example.com", "*.com"]) == []
+
+
+def test_safe_http_headers_charset_and_declared_size():
+    body = "café".encode("iso-8859-1")
+    transport = httpx.MockTransport(lambda r: httpx.Response(
+        200, content=body,
+        headers={"content-type": "text/plain; charset=iso-8859-1",
+                 "etag": '"abc"', "set-cookie": "session=secret"}))
+    http = SafeHttpClient(allowlist=["example.com"], transport=transport,
+                          resolver=PUBLIC)
+    result = http.get("https://example.com/cafe")
+    assert result["text"] == "café"
+    assert result["headers"]["etag"] == '"abc"'
+    assert "set-cookie" not in result["headers"]  # never surfaced
+    declared_big = httpx.MockTransport(lambda r: httpx.Response(
+        200, content=b"small", headers={"content-length": "999999"}))
+    http = SafeHttpClient(allowlist=["example.com"], transport=declared_big,
+                          resolver=PUBLIC, max_bytes=1024)
+    with pytest.raises(IntegrationError, match="size limit"):
+        http.get("https://example.com/big")

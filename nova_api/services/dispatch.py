@@ -681,3 +681,35 @@ def next_ready(assignment: AgentAssignment) -> dict:
         "next_ready": [step["index"] for step in ready],
         "steps": ready,
     }
+
+
+def dispatch_stats(db: Session, user_id: str) -> dict:
+    """Aggregate dispatch outcomes for one user, without other users' data."""
+    rows = db.scalars(select(AgentAssignment).where(
+        AgentAssignment.user_id == user_id)).all()
+    by_status: dict[str, int] = {}
+    steps_total = steps_done = steps_failed = steps_waiting_approval = 0
+    progress_values = []
+    for assignment in rows:
+        by_status[assignment.status] = by_status.get(assignment.status, 0) + 1
+        steps = _normalize_steps(assignment.steps)
+        steps_total += len(steps)
+        steps_done += sum(1 for step in steps if step["status"] == "done")
+        steps_failed += sum(1 for step in steps if step["status"] == "failed")
+        steps_waiting_approval += sum(
+            1 for step in steps
+            if step.get("requires_approval")
+            and step.get("approval_status") == "pending"
+            and step["status"] not in {"done", "failed", "skipped"})
+        progress_values.append(dispatch_summary(assignment)["progress_percent"])
+    return {
+        "total": len(rows),
+        "by_status": by_status,
+        "steps_total": steps_total,
+        "steps_done": steps_done,
+        "steps_failed": steps_failed,
+        "steps_waiting_approval": steps_waiting_approval,
+        "average_progress_percent": round(
+            sum(progress_values) / len(progress_values), 1)
+        if progress_values else 0.0,
+    }

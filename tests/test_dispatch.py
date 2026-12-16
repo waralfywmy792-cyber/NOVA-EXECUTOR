@@ -437,3 +437,47 @@ def test_dispatch_actions_isolated_per_user():
                       headers=stranger).status_code == 404
     assert client.get(f"{url}/next-ready",
                       headers=stranger).status_code == 404
+
+
+def test_dispatch_list_filters_and_stats_isolation():
+    owner, stranger = _headers(), _headers()
+    code = _create(owner, "اكتب كود بايثون وحلل النتائج")
+    web = _create(owner, "احجز موقع على الإنترنت")
+    assert code["status"] == "running"
+
+    all_rows = client.get("/v1/dispatch", headers=owner).json()
+    assert all_rows["count"] == 2
+    by_agent = client.get("/v1/dispatch?agent=browser",
+                          headers=owner).json()["assignments"]
+    assert [row["id"] for row in by_agent] == [web["id"]]
+    gated = client.get("/v1/dispatch?requires_approval=true",
+                       headers=owner).json()["assignments"]
+    assert [row["id"] for row in gated] == [web["id"]]
+    high = client.get("/v1/dispatch?risk_level=high",
+                      headers=owner).json()["assignments"]
+    assert [row["id"] for row in high] == [web["id"]]
+    searched = client.get("/v1/dispatch?search=بايثون",
+                          headers=owner).json()["assignments"]
+    assert [row["id"] for row in searched] == [code["id"]]
+    assert client.get("/v1/dispatch?status=bogus",
+                      headers=owner).status_code == 400
+    assert client.get("/v1/dispatch?risk_level=extreme",
+                      headers=owner).status_code == 400
+    limited = client.get("/v1/dispatch?limit=1", headers=owner).json()
+    assert limited["count"] == 1
+
+    stats = client.get("/v1/dispatch/stats", headers=owner).json()
+    assert stats["total_assignments"] == 2
+    assert stats["by_status"]["running"] == 2
+    assert stats["total_steps"] == len(code["steps"]) + len(web["steps"])
+    assert stats["agents_used"]["browser"] == 1
+    assert stats["approval_gated_steps"] >= 1
+    assert stats["approval_pending_steps"] >= 1
+    assert 0 <= stats["average_progress_percent"] <= 100
+
+    # Isolation: the stranger sees an empty list and zeroed stats.
+    assert client.get("/v1/dispatch", headers=stranger).json()["count"] == 0
+    stranger_stats = client.get("/v1/dispatch/stats",
+                                headers=stranger).json()
+    assert stranger_stats["total_assignments"] == 0
+    assert stranger_stats["total_steps"] == 0

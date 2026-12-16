@@ -14,8 +14,10 @@ Configure:
 - NOVA_VAULT_ENCRYPTION_KEY: valid Fernet key generated securely and stored only on the server.
 - NOVA_WORKER_POLL_SECONDS=3
 - NOVA_WORKER_STALE_MINUTES=20
+- NOVA_INTEGRATION_ALLOWED_HOSTS: comma-separated exact hosts and/or `*.example.com` wildcards for the read-only browser agent and `http_get` tool. Empty (the default) disables all outbound fetching. Wildcards cover subdomains at any depth, never the apex.
+- NOVA_INTEGRATION_TIMEOUT_SECONDS=10 and NOVA_INTEGRATION_MAX_RESPONSE_BYTES=262144: hard caps on outbound requests.
 
-Set a persistent volume if using SQLite. The /ready endpoint checks database connectivity on the web/API service. The worker container intentionally has no HTTP healthcheck because it is a background process.
+Set a persistent volume if using SQLite. Point liveness probes at `/health` (process only, no database) and readiness/load-balancer checks at `/ready` (real database check with latency; HTTP 503 when the database is unreachable, plus secret-free configuration booleans and a `degraded` list for missing optional providers). Never use `/ready` as the liveness probe. The worker container intentionally has no HTTP healthcheck because it is a background process.
 
 ## Supabase
 Use the PostgreSQL connection string from Supabase as NOVA_DATABASE_URL. If applying SQL manually, run database/001_initial_schema.sql, database/002_nova_core.sql, database/003_runtime_compat.sql, then database/004_chat_memory.sql in order. Runtime SQLAlchemy metadata creates missing tables on startup but does not alter existing tables; migrations are required for an existing database. Restrict credentials and network access appropriately.
@@ -37,3 +39,26 @@ POST /v1/tasks/{task_id}/run atomically places an eligible task in the database-
 - Observability, load testing, security review, penetration tests, and verified production deployment.
 
 This is not a production-ready public service. Approval records are consent records only and do not trigger external actions. Never commit secrets.
+
+## Outbound integrations and the browser agent
+
+All outbound HTTP goes through one SSRF-hardened layer. Before enabling it
+in any environment, decide the allowlist deliberately: list the exact
+public hosts the owner wants read, prefer exact hosts over wildcards, and
+remember a wildcard never covers the apex. Requests are HTTPS-only on port
+443, redirects are refused (request the final URL), credentials are never
+attached, and a host must resolve only to public addresses — private,
+loopback, link-local/metadata, CGNAT, documentation, IPv4-mapped, 6to4,
+Teredo and NAT64 answers are refused even for allowlisted names, so a
+host whose DNS later points inward stops working instead of becoming an
+SSRF hole. Every fetch still needs a human approval and then runs exactly
+once; `POST /v1/browser/validate` pre-flights a URL without fetching, and
+`GET /v1/browser/policy` reports limits and the allowlist count without
+naming hosts.
+
+Verify after configuring: sign in, open Browser Agent, confirm the policy
+line shows the expected allowlisted-host count, use "Check URL first" on
+an allowlisted and a non-allowlisted URL, then request approval for the
+allowlisted page and execute it once from Approvals. Check `/ready` for
+`integration_allowlist_empty` under `degraded` if the panel says reading
+is switched off.
