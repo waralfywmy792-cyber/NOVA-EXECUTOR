@@ -148,6 +148,33 @@ _NOTICES = {
                    "بتدويره. افتح الخزنة عشان تعرف أي اسم؛ قيم المفاتيح "
                    "مش بتتبعت في البريد أبداً.",
     },
+    "sessions_revoked": {
+        "subject_en": "Sessions signed out on NOVA EXECUTOR",
+        "subject_ar": "اتقفلت جلسات في NOVA EXECUTOR",
+        "body_en": "One or more signed-in sessions were revoked on your "
+                   "account. If this was not you, change your password "
+                   "and review the remaining sessions.",
+        "body_ar": "جلسة أو أكتر اتلغت في حسابك. لو ده مش انت، غيّر "
+                   "كلمة سرك وراجع الجلسات الباقية.",
+    },
+    "vault_secret_revoked": {
+        "subject_en": "A vault key was revoked",
+        "subject_ar": "اتلغى مفتاح في الخزنة",
+        "body_en": "A stored provider key was revoked and will no "
+                   "longer be used. The key value is never included "
+                   "in email.",
+        "body_ar": "مفتاح مزود مخزن اتلغى ومش هيتستخدم تاني. قيمة "
+                   "المفتاح مش بتتبعت في البريد أبداً.",
+    },
+    "approval_requested": {
+        "subject_en": "An action is waiting for your approval",
+        "subject_ar": "في إجراء مستني موافقتك",
+        "body_en": "A high-impact action is waiting for your explicit "
+                   "approval. Nothing runs until you approve it, and "
+                   "the request expires on its own.",
+        "body_ar": "في إجراء مهم مستني موافقتك الصريحة. مفيش حاجة "
+                   "هتتنفذ قبل ما توافق، والطلب بينتهي لوحده.",
+    },
 }
 
 
@@ -247,3 +274,172 @@ def deliver_security_notice(to_email: str, purpose: str,
     rendered = render_security_notice(purpose, detail)
     return _send(to_email, rendered["subject"], rendered["text"],
                  rendered["html"])
+
+
+# ---------------------------------------------------------------------------
+# Recipient validation, template catalogue and provider-error policy.
+# Pure helpers so the account routes can explain a delivery outcome
+# without ever logging a full address or a raw token.
+# ---------------------------------------------------------------------------
+
+_DISPOSABLE_DOMAINS = frozenset({
+    "mailinator.com", "guerrillamail.com", "10minutemail.com",
+    "tempmail.com", "throwaway.email", "yopmail.com",
+})
+_ROLE_LOCAL_PARTS = frozenset({
+    "admin", "administrator", "postmaster", "webmaster", "support",
+    "info", "sales", "noreply", "no-reply", "root",
+})
+
+
+def normalize_recipient(email: str) -> str:
+    """Canonical recipient form: trimmed and case-folded, or empty."""
+    return (email or "").strip().casefold()
+
+
+def validate_recipient_address(email: str) -> dict:
+    """Structured recipient check with warnings, never an exception.
+
+    Disposable and role addresses are warnings, not refusals: the
+    account owner may legitimately use either, but recovery mail to
+    them is worth flagging before it becomes the only way back in.
+    """
+    value = normalize_recipient(email)
+    issues: list[dict] = []
+
+    def issue(code: str, en: str, ar: str, blocking: bool) -> None:
+        issues.append({"code": code, "message_en": en,
+                       "message_ar": ar, "blocking": blocking})
+
+    if not value:
+        issue("empty", "An email address is required.",
+              "لازم عنوان بريد.", True)
+    elif len(value) > 320:
+        issue("too_long", "This email address is too long.",
+              "عنوان البريد ده طويل جداً.", True)
+    elif any(char.isspace() or ord(char) < 32 for char in value):
+        issue("whitespace", "Email addresses cannot contain spaces.",
+              "عناوين البريد مفيهاش مسافات.", True)
+    elif value.count("@") != 1:
+        issue("missing_at", "An email address needs exactly one @.",
+              "عنوان البريد لازم يكون فيه @ واحدة.", True)
+    else:
+        local, domain = value.split("@", 1)
+        if not local or len(local) > 64:
+            issue("bad_local", "The part before @ is invalid.",
+                  "الجزء اللي قبل @ مش صالح.", True)
+        if local.startswith(".") or local.endswith(".") or ".." in local:
+            issue("bad_local_dots", "Dots are misplaced before @.",
+                  "النقط في مكان غلط قبل @.", True)
+        labels = domain.split(".")
+        if len(labels) < 2 or any(not label for label in labels):
+            issue("bad_domain", "The domain after @ is invalid.",
+                  "النطاق اللي بعد @ مش صالح.", True)
+        if domain.startswith("-") or domain.endswith("-"):
+            issue("bad_domain_hyphen", "The domain is malformed.",
+                  "النطاق شكله مش سليم.", True)
+        if domain in _DISPOSABLE_DOMAINS:
+            issue("disposable_domain",
+                  "Disposable inboxes can lose recovery mail.",
+                  "البريد المؤقت ممكن يضيّع رسائل الاسترجاع.", False)
+        if local in _ROLE_LOCAL_PARTS:
+            issue("role_address",
+                  "Role inboxes are often shared with other people.",
+                  "بريد الأدوار غالباً بيكون مشترك مع ناس تانية.", False)
+        if "+" in local:
+            issue("plus_address",
+                  "Plus-addressing is fine, but keep the exact address.",
+                  "عنوان البلس عادي، بس احتفظ بالعنوان بالظبط.", False)
+    blocking = [row for row in issues if row["blocking"]]
+    return {
+        "valid": not blocking and _looks_like_email(value),
+        "normalized": value,
+        "masked": mask_email(value),
+        "issues": issues,
+        "warnings": [row for row in issues if not row["blocking"]],
+    }
+
+
+def email_template_catalog() -> dict:
+    """Every template purpose and subject, without any token or link."""
+    return {
+        "account_tokens": [
+            {"purpose": purpose,
+             "subject_en": template["subject_en"],
+             "subject_ar": template["subject_ar"],
+             "single_use": True}
+            for purpose, template in sorted(_TEMPLATES.items())
+        ],
+        "security_notices": [
+            {"purpose": purpose,
+             "subject_en": notice["subject_en"],
+             "subject_ar": notice["subject_ar"],
+             "contains_token": False}
+            for purpose, notice in sorted(_NOTICES.items())
+        ],
+        "configured": email_configured(),
+        "provider": settings.email_provider.casefold(),
+    }
+
+
+def preview_account_email(purpose: str, to_email: str) -> dict:
+    """What would be sent, with a placeholder link instead of a token."""
+    if purpose not in _TEMPLATES:
+        raise ValueError(f"unknown account email purpose: {purpose}")
+    rendered = render_account_email(
+        purpose, "https://example.invalid/action?token=REDACTED")
+    expiry_en, expiry_ar = _expiry_sentence(purpose)
+    return {
+        "purpose": purpose,
+        "to_masked": mask_email(to_email),
+        "subject": rendered["subject"],
+        "expiry_en": expiry_en,
+        "expiry_ar": expiry_ar,
+        "configured": email_configured(),
+        "contains_real_token": False,
+        "text_chars": len(rendered["text"]),
+        "html_chars": len(rendered["html"]),
+    }
+
+
+def classify_provider_status(status_code: int) -> dict:
+    """Whether a provider HTTP status is worth retrying, and why."""
+    try:
+        code = int(status_code)
+    except (TypeError, ValueError):
+        return {"category": "unknown", "retryable": False,
+                "status_code": None}
+    if 200 <= code < 300:
+        return {"category": "delivered", "retryable": False,
+                "status_code": code}
+    if code in {401, 403}:
+        category, retryable = "provider_auth", False
+    elif code == 404:
+        category, retryable = "provider_endpoint", False
+    elif code == 422:
+        category, retryable = "invalid_message", False
+    elif code == 429:
+        category, retryable = "rate_limited", True
+    elif code >= 500:
+        category, retryable = "provider_unavailable", True
+    elif 400 <= code < 500:
+        category, retryable = "invalid_request", False
+    else:
+        category, retryable = "unexpected", False
+    return {"category": category, "retryable": retryable,
+            "status_code": code}
+
+
+def delivery_outcome_label(outcome: str) -> dict:
+    """Bilingual label for a stored delivery outcome string."""
+    labels = {
+        "sent": ("Sent", "اتبعتت"),
+        "queued": ("Queued", "في الانتظار"),
+        "not_configured": ("Email is not configured",
+                           "البريد مش مهيأ"),
+        "failed": ("Delivery failed", "فشل الإرسال"),
+        "throttled": ("Too many requests", "طلبات كتير"),
+    }
+    en, ar = labels.get(str(outcome or "").lower(),
+                        ("Unknown outcome", "نتيجة مش معروفة"))
+    return {"outcome": str(outcome or ""), "label_en": en, "label_ar": ar}

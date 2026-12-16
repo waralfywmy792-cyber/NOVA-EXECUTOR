@@ -304,3 +304,171 @@ class SafeHttpClient:
         except httpx.HTTPError as exc:
             raise IntegrationError(
                 f"integration request failed: {exc.__class__.__name__}") from exc
+
+
+# ---------------------------------------------------------------------------
+# Explainable outbound policy: structured, non-raising reports a UI or an
+# audit log can show without weakening validate_url, which stays the one
+# gate every real fetch must pass.
+# ---------------------------------------------------------------------------
+
+
+def explain_allowlist_match(host: str, allowlist: list[str] | None = None) -> dict:
+    """Which allowlist entry covers ``host``, if any (exact beats wildcard)."""
+    ascii_host = _idna(host or "")
+    entries = (allowed_hosts() if allowlist is None
+               else normalize_allowlist(allowlist))
+    if not ascii_host:
+        return {"host": ascii_host, "allowed": False, "matched": None,
+                "match_type": None, "allowlisted_hosts": len(entries)}
+    for entry in entries:
+        if not entry.startswith("*.") and ascii_host == entry:
+            return {"host": ascii_host, "allowed": True,
+                    "matched": entry, "match_type": "exact",
+                    "allowlisted_hosts": len(entries)}
+    for entry in entries:
+        if entry.startswith("*.") and ascii_host.endswith(entry[1:]) \
+                and ascii_host != entry[2:]:
+            return {"host": ascii_host, "allowed": True,
+                    "matched": entry, "match_type": "wildcard",
+                    "allowlisted_hosts": len(entries)}
+    return {"host": ascii_host, "allowed": False, "matched": None,
+            "match_type": None, "allowlisted_hosts": len(entries)}
+
+
+def allowlist_coverage(entries) -> dict:
+    """How a raw allowlist parses: kept, wildcard, dropped (fail closed)."""
+    raw = [str(entry) for entry in (entries or []) if str(entry).strip()]
+    cleaned = normalize_allowlist(raw)
+    return {
+        "provided": len(raw),
+        "kept": len(cleaned),
+        "exact": sum(1 for entry in cleaned
+                     if not entry.startswith("*.")),
+        "wildcard": sum(1 for entry in cleaned
+                        if entry.startswith("*.")),
+        "dropped": max(0, len(raw) - len(cleaned)),
+        "entries": cleaned,
+    }
+
+
+def canonicalize_url_for_audit(url: str) -> str:
+    """Host + path only: no credentials, query or fragment ever logged."""
+    try:
+        parsed = urlparse(str(url or "").strip())
+    except ValueError:
+        return ""
+    host = _idna(parsed.hostname or "")
+    if not host:
+        return ""
+    scheme = (parsed.scheme or "https").lower()
+    path = parsed.path or "/"
+    if len(path) > 200:
+        path = path[:200] + "..."
+    return f"{scheme}://{host}{path}"
+
+
+def url_risk_report(url: str, allowlist: list[str] | None = None,
+                    resolver=None) -> dict:
+    """Structured pre-flight: every check named, nothing fetched.
+
+    Mirrors validate_url's rules but reports instead of raising, so a
+    client can show all problems at once.  DNS is only consulted when
+    the shape and allowlist already pass, exactly like the real gate.
+    """
+    checks: list[dict] = []
+
+    def check(code: str, ok: bool, detail: str) -> bool:
+        checks.append({"code": code, "ok": bool(ok), "detail": detail})
+        return bool(ok)
+
+    raw = url if isinstance(url, str) else ""
+    shape_ok = check(
+        "shape", bool(raw) and len(raw) <= 2048
+        and raw == raw.strip() and "\\" not in raw
+        and not any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in raw),
+        "URL is present, bounded and free of whitespace/control bytes")
+    parsed = urlparse(raw) if shape_ok else urlparse("")
+    check("https", parsed.scheme.lower() == "https",
+          "only https URLs are allowed")
+    check("no_credentials", not parsed.username and not parsed.password,
+          "embedded credentials are refused")
+    try:
+        port = parsed.port
+        port_ok = port in (None, 443)
+    except ValueError:
+        port_ok = False
+    check("port", port_ok, "only port 443 is allowed")
+    host = ""
+    try:
+        host = _check_host_shape(parsed.hostname or "")
+        host_ok = True
+    except IntegrationError:
+        host_ok = False
+    check("public_host_shape", host_ok,
+          "host is a valid public hostname or IP literal")
+    match = explain_allowlist_match(host, allowlist) if host else {
+        "allowed": False, "matched": None, "match_type": None}
+    check("allowlisted", bool(match["allowed"]),
+          "host is on the integration allowlist")
+    dns_ok = None
+    if host and match["allowed"]:
+        try:
+            validate_url(raw, allowlist, resolver)
+            dns_ok = True
+        except IntegrationError:
+            dns_ok = False
+        check("dns_public", dns_ok,
+              "every DNS answer is a public address")
+    valid = all(row["ok"] for row in checks)
+    return {
+        "valid": valid,
+        "host": host or None,
+        "canonical": canonicalize_url_for_audit(raw),
+        "allowlist_match": match,
+        "checks": checks,
+        "failed": [row["code"] for row in checks if not row["ok"]],
+        "fetched": False,
+        "requires_approval": True,
+    }
+
+
+def content_type_policy(content_type: str | None) -> dict:
+    """How the browser agent will treat a response content type."""
+    value = (content_type or "").split(";", 1)[0].strip().lower()
+    if "html" in value or "xhtml" in value or not value:
+        category, extractable = "html", True
+    elif value == "application/json" or value.endswith("+json"):
+        category, extractable = "json", False
+    elif value.startswith("text/"):
+        category, extractable = "text", False
+    elif value.startswith("image/"):
+        category, extractable = "image", False
+    else:
+        category, extractable = "other", False
+    return {
+        "content_type": value or None,
+        "category": category,
+        "html_extraction": extractable,
+        "returned_as": "structured_page" if extractable else "bounded_text",
+    }
+
+
+def response_header_summary(headers) -> dict:
+    """Safe response headers only, with a parsed declared length."""
+    safe: dict[str, str] = {}
+    declared = None
+    for name, value in dict(headers or {}).items():
+        key = str(name).lower()
+        if key not in _SAFE_RESPONSE_HEADERS:
+            continue
+        safe[key] = str(value)[:200]
+        if key == "content-length" and str(value).strip().isdigit():
+            declared = int(str(value).strip())
+    return {
+        "headers": safe,
+        "declared_bytes": declared,
+        "within_limit": (declared is None
+                         or declared <= settings.integration_max_response_bytes),
+        "max_response_bytes": settings.integration_max_response_bytes,
+    }

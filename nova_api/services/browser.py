@@ -325,3 +325,186 @@ def summarise_page(page: dict) -> dict:
             "reading_time_minutes",
             math.ceil(page.get("word_count", 0) / _WORDS_PER_MINUTE)),
     }
+
+
+# ---------------------------------------------------------------------------
+# Page analysis helpers: link classification, keyword extraction, quality
+# checks, markdown rendering and page-to-page comparison.  All pure
+# functions over an extracted page dict, so they work identically on a
+# freshly fetched page and on one stored in a report.
+# ---------------------------------------------------------------------------
+
+import re as _re
+from collections import Counter as _Counter
+
+_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "that", "this", "from", "are", "was",
+    "were", "will", "have", "has", "not", "but", "you", "your", "our",
+    "their", "they", "them", "then", "than", "into", "over", "under",
+    "about", "after", "before", "when", "where", "which", "while",
+    "في", "من", "إلى", "على", "أن", "إن", "ما", "لا", "هو", "هي",
+    "كان", "مع", "عن", "بعد", "قبل", "عند", "لدى", "بين", "غير",
+})
+_WORD_RE = _re.compile(r"[^\W\d_]{3,}", _re.UNICODE)
+_DOWNLOAD_SUFFIXES = (".pdf", ".zip", ".tar", ".gz", ".mp3", ".mp4",
+                      ".doc", ".docx", ".xls", ".xlsx", ".csv")
+
+
+def classify_link(link: dict, page_host: str = "") -> dict:
+    """Kind of one extracted link: internal, external, download, anchor."""
+    url = str(link.get("url", ""))
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    rel = str(link.get("rel", "")).lower()
+    if parsed.scheme not in {"http", "https"}:
+        kind = "other_scheme"
+    elif parsed.path.lower().endswith(_DOWNLOAD_SUFFIXES):
+        kind = "download"
+    elif link.get("internal") or (page_host and host == page_host.lower()):
+        kind = "internal"
+    else:
+        kind = "external"
+    return {
+        "url": url,
+        "text": str(link.get("text", ""))[:200],
+        "host": host or None,
+        "kind": kind,
+        "nofollow": "nofollow" in rel.split(),
+        "sponsored": "sponsored" in rel.split(),
+        "ugc": "ugc" in rel.split(),
+    }
+
+
+def classify_links(page: dict) -> dict:
+    """All links classified, with per-kind counts for reports."""
+    host = (urlparse(str(page.get("url", ""))).hostname or "").lower()
+    rows = [classify_link(link, host) for link in page.get("links", [])]
+    counts: dict[str, int] = {}
+    for row in rows:
+        counts[row["kind"]] = counts.get(row["kind"], 0) + 1
+    return {
+        "links": rows,
+        "counts": counts,
+        "external_hosts": sorted({
+            row["host"] for row in rows
+            if row["kind"] == "external" and row["host"]}),
+        "nofollow": sum(1 for row in rows if row["nofollow"]),
+    }
+
+
+def extract_keywords(page: dict, limit: int = 15) -> list[dict]:
+    """Most frequent meaningful words in title, headings and text."""
+    capped = max(1, min(50, int(limit)))
+    text = " ".join([
+        str(page.get("title", "")),
+        " ".join(str(item.get("text", ""))
+                 for item in page.get("headings", [])),
+        str(page.get("text", "")),
+    ]).casefold()
+    counts = _Counter(
+        word for word in _WORD_RE.findall(text)
+        if word not in _STOPWORDS)
+    return [{"word": word, "count": count}
+            for word, count in counts.most_common(capped)]
+
+
+def page_quality_report(page: dict) -> dict:
+    """Missing-structure warnings a reader or auditor would care about."""
+    issues: list[dict] = []
+
+    def warn(code: str, en: str, ar: str) -> None:
+        issues.append({"code": code, "message_en": en, "message_ar": ar})
+
+    if not str(page.get("title", "")).strip():
+        warn("missing_title", "The page has no title.",
+             "الصفحة مفيهاش عنوان.")
+    if not str(page.get("description", "")).strip():
+        warn("missing_description", "No meta description was found.",
+             "مفيش وصف تعريفي للصفحة.")
+    headings = page.get("headings", [])
+    if headings and not any(item.get("level") == 1 for item in headings):
+        warn("missing_h1", "Headings exist but none is an H1.",
+             "في عناوين بس مفيش عنوان رئيسي.")
+    if sum(1 for item in headings if item.get("level") == 1) > 1:
+        warn("multiple_h1", "The page has more than one H1.",
+             "الصفحة فيها أكتر من عنوان رئيسي.")
+    if page.get("text_truncated"):
+        warn("text_truncated", "Visible text was truncated at the cap.",
+             "النص الظاهر اتقص عند الحد الأقصى.")
+    if page.get("links_truncated"):
+        warn("links_truncated", "Some links were dropped at the cap.",
+             "بعض الروابط اتشالت عند الحد الأقصى.")
+    if int(page.get("forms", 0) or 0):
+        warn("forms_present",
+             "Forms exist; the browser agent never submits them.",
+             "في نماذج؛ وكيل المتصفح مش بيبعتها أبداً.")
+    images = page.get("images", [])
+    missing_alt = sum(1 for image in images
+                      if not str(image.get("alt", "")).strip())
+    if missing_alt:
+        warn("images_missing_alt",
+             f"{missing_alt} image(s) have no alt text.",
+             f"{missing_alt} صورة من غير نص بديل.")
+    return {
+        "issues": issues,
+        "issue_count": len(issues),
+        "word_count": int(page.get("word_count", 0) or 0),
+        "reading_time_minutes": page.get("reading_time_minutes", 0),
+        "summary": summarise_page(page),
+    }
+
+
+def page_to_markdown(page: dict, *, max_chars: int = 12000) -> str:
+    """Bounded markdown rendering: title, outline, text, then links."""
+    cap = max(500, min(50000, int(max_chars)))
+    lines: list[str] = []
+    title = str(page.get("title", "")).strip()
+    if title:
+        lines.extend([f"# {title}", ""])
+    if page.get("description"):
+        lines.extend([f"> {page['description']}", ""])
+    outline = page_outline(page)
+    if outline:
+        lines.append("## Outline")
+        lines.extend(f"- {row.strip()}" for row in outline)
+        lines.append("")
+    text = str(page.get("text", "")).strip()
+    if text:
+        lines.extend([text, ""])
+    links = page.get("links", [])
+    if links:
+        lines.append("## Links")
+        for link in links:
+            label = str(link.get("text") or link.get("url", "")).strip()
+            lines.append(f"- [{label}]({link.get('url', '')})")
+    rendered = "\n".join(lines).strip()
+    if len(rendered) > cap:
+        rendered = rendered[:cap].rstrip() + "\n\n[truncated]"
+    return rendered
+
+
+def compare_pages(before: dict, after: dict) -> dict:
+    """What changed between two extractions of (usually) the same page."""
+    def heading_set(page: dict) -> set[str]:
+        return {str(item.get("text", "")).strip()
+                for item in page.get("headings", []) if item.get("text")}
+
+    def link_set(page: dict) -> set[str]:
+        return {str(link.get("url", ""))
+                for link in page.get("links", []) if link.get("url")}
+
+    old_headings, new_headings = heading_set(before), heading_set(after)
+    old_links, new_links = link_set(before), link_set(after)
+    old_words = int(before.get("word_count", 0) or 0)
+    new_words = int(after.get("word_count", 0) or 0)
+    return {
+        "title_changed": before.get("title", "") != after.get("title", ""),
+        "headings_added": sorted(new_headings - old_headings)[:50],
+        "headings_removed": sorted(old_headings - new_headings)[:50],
+        "links_added": sorted(new_links - old_links)[:50],
+        "links_removed": sorted(old_links - new_links)[:50],
+        "word_count_before": old_words,
+        "word_count_after": new_words,
+        "word_count_delta": new_words - old_words,
+        "text_changed": before.get("text", "") != after.get("text", ""),
+    }

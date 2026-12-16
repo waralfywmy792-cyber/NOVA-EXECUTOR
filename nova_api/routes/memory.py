@@ -13,7 +13,7 @@ normalization and classification still come from
 filtering, aggregation and bulk/review operations on top of it.
 """
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -509,6 +509,257 @@ def review(entry_id: str, user: User = Depends(current_user),
     view = _enrich(memory_service.public(entry))
     view["reviewed_at"] = view["updated_at"]
     return view
+
+
+class MemoryMergeRequest(BaseModel):
+    keep_id: str
+    merge_id: str
+    # Append the merged content under a separator (default) or drop it.
+    append_content: bool = True
+
+
+class MemoryBulkTagRequest(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=100)
+    add_tags: list[str] = Field(default_factory=list, max_length=12)
+    remove_tags: list[str] = Field(default_factory=list, max_length=12)
+
+
+@router.get("/memory/insights")
+def insights(days: int = Query(default=30, ge=1, le=365),
+             user: User = Depends(current_user),
+             db: Session = Depends(get_db)):
+    """Keyword cloud, tag co-occurrence, category trend (last
+    ``days`` vs the window before), over own memories only."""
+    entries = _user_entries(db, user)
+    now = datetime.now(timezone.utc)
+    recent_from = now - timedelta(days=days)
+    previous_from = now - timedelta(days=2 * days)
+    recent_categories: Counter = Counter()
+    previous_categories: Counter = Counter()
+    tag_pairs: Counter = Counter()
+    for entry in entries:
+        category = memory_service.public(entry)["category"]
+        created = _aware(entry.created_at)
+        if created and created >= recent_from:
+            recent_categories[category] += 1
+        elif created and created >= previous_from:
+            previous_categories[category] += 1
+        tags = sorted({memory_service.normalize_text(tag)
+                       for tag in (entry.tags or []) if tag.strip()})
+        for i, left in enumerate(tags):
+            for right in tags[i + 1:]:
+                tag_pairs[(left, right)] += 1
+    categories = sorted(set(recent_categories) | set(previous_categories))
+    trend = [{
+        "category": category,
+        "category_ar": memory_service.CATEGORY_LABELS_AR.get(
+            category, category),
+        "recent": recent_categories.get(category, 0),
+        "previous": previous_categories.get(category, 0),
+        "change": recent_categories.get(category, 0)
+        - previous_categories.get(category, 0),
+    } for category in categories]
+    trend.sort(key=lambda row: (-row["recent"], row["category"]))
+    pairs = [{"tags": [left, right], "count": count}
+             for (left, right), count in sorted(
+                 tag_pairs.items(), key=lambda item: (-item[1], item[0]))
+             if count >= 2][:20]
+    return {
+        "window_days": days,
+        "total_memories": len(entries),
+        "keywords": memory_service.keyword_cloud(db, user.id, limit=30),
+        "tag_pairs": pairs,
+        "category_trend": trend,
+        "created_recent": sum(recent_categories.values()),
+        "created_previous": sum(previous_categories.values()),
+    }
+
+
+@router.get("/memory/review-queue")
+def review_queue(limit: int = Query(default=20, ge=1, le=100),
+                 min_score: float = Query(default=0, ge=0, le=200),
+                 user: User = Depends(current_user),
+                 db: Session = Depends(get_db)):
+    """Memories most in need of review, with reasons; duplicate
+    involvement boosts the review-priority score."""
+    entries = _user_entries(db, user)
+    duplicate_ids = set()
+    for pair in memory_service.find_duplicates(db, user.id, limit=50):
+        duplicate_ids.add(pair["keep_id"])
+        duplicate_ids.add(pair["review_id"])
+    now = datetime.now(timezone.utc)
+    rows = []
+    for entry in entries:
+        priority = memory_service.review_priority(entry, now=now)
+        score = priority["score"] + (15.0 if entry.id in duplicate_ids
+                                     else 0.0)
+        if score < min_score:
+            continue
+        reasons = []
+        if priority["age_days"] >= 90:
+            reasons.append(f"not updated for {int(priority['age_days'])} days")
+        if entry.id in duplicate_ids:
+            reasons.append("possible duplicate of another memory")
+        if not entry.pinned and int(entry.importance or 0) <= 2:
+            reasons.append("unpinned and low importance")
+        if not (entry.tags or []):
+            reasons.append("no tags")
+        view = _enrich(memory_service.public(entry), now=now)
+        view["review"] = {**priority, "score": round(score, 2),
+                          "reasons": reasons}
+        rows.append(view)
+    rows.sort(key=lambda view: (-view["review"]["score"], view["title"]))
+    return {"count": min(len(rows), limit), "total": len(rows),
+            "memories": rows[:limit]}
+
+
+@router.get("/memory/timeline")
+def timeline(days: int = Query(default=30, ge=1, le=365),
+             user: User = Depends(current_user),
+             db: Session = Depends(get_db)):
+    """Memories created/updated per day over the window (UTC)."""
+    entries = _user_entries(db, user)
+    today = datetime.now(timezone.utc).date()
+    buckets = {}
+    for offset in range(days - 1, -1, -1):
+        day = today - timedelta(days=offset)
+        buckets[day] = {"date": day.isoformat(),
+                        "weekday": day.strftime("%A"),
+                        "created": 0, "updated": 0}
+    for entry in entries:
+        created = _aware(entry.created_at)
+        if created and created.date() in buckets:
+            buckets[created.date()]["created"] += 1
+        updated = _aware(entry.updated_at)
+        if updated and updated.date() in buckets:
+            buckets[updated.date()]["updated"] += 1
+    rows = list(buckets.values())
+    return {"days": days,
+            "total_created": sum(row["created"] for row in rows),
+            "total_updated": sum(row["updated"] for row in rows),
+            "daily": rows}
+
+
+@router.get("/memory/export")
+def export_memories(format: Literal["json", "markdown"] = "json",
+                    redact: bool = False,
+                    category: str = Query(default="", max_length=40),
+                    limit: int = Query(default=500, ge=1, le=1000),
+                    user: User = Depends(current_user),
+                    db: Session = Depends(get_db)):
+    """Export own memories as JSON data or a markdown document."""
+    views = [memory_service.public(entry)
+             for entry in _user_entries(db, user)]
+    if category:
+        views = [view for view in views
+                 if view["category"] == category.strip().lower()]
+    views = views[:limit]
+    if redact:
+        for view in views:
+            view["content"] = redact_sensitive(view["content"])
+            view["title"] = redact_sensitive(view["title"])
+    markdown = None
+    if format == "markdown":
+        lines = ["# Memories", ""]
+        for view in views:
+            pin = "📌 " if view["pinned"] else ""
+            lines += [f"## {pin}{view['title']}",
+                      f"_{view['category_ar']} · importance "
+                      f"{view['importance']}/5 · "
+                      f"{', '.join(view['tags'])}_", "",
+                      view["content"], ""]
+        markdown = "\n".join(lines).rstrip() + "\n"
+    _audit(db, user, "memory.exported", "")
+    return {"format": format, "count": len(views), "redacted": redact,
+            "exported_at": datetime.now(timezone.utc).isoformat(),
+            "memories": views if format == "json" else [],
+            "markdown": markdown}
+
+
+@router.post("/memory/merge")
+def merge_memories(payload: MemoryMergeRequest,
+                   user: User = Depends(current_user),
+                   db: Session = Depends(get_db)):
+    """Merge one own memory into another, then delete the merged
+    one. Tags union (capped), stronger importance/pinned wins,
+    content appended unless disabled; foreign ids read as 404."""
+    if payload.keep_id == payload.merge_id:
+        raise HTTPException(status_code=422,
+                            detail="keep_id and merge_id must differ.")
+    keep = _own(db, user, payload.keep_id)
+    other = _own(db, user, payload.merge_id)
+    content = keep.content
+    if payload.append_content and other.content.strip() not in content:
+        content = (f"{content}\n\n--- merged from «{other.title}» ---\n"
+                   f"{other.content}")[:8000]
+    tags = list(dict.fromkeys(
+        [*(keep.tags or []), *(other.tags or [])]))[:12]
+    keep = memory_service.update_memory(
+        db, keep, content=content, tags=tags,
+        importance=max(int(keep.importance or 0),
+                       int(other.importance or 0)),
+        pinned=bool(keep.pinned or other.pinned))
+    memory_service.delete_memory(db, other)
+    _audit(db, user, "memory.merged", keep.id)
+    view = _enrich(memory_service.public(keep))
+    view["merged_from"] = payload.merge_id
+    return view
+
+
+@router.post("/memory/bulk-tag")
+def bulk_tag(payload: MemoryBulkTagRequest,
+             user: User = Depends(current_user),
+             db: Session = Depends(get_db)):
+    """Add/remove tags on several own memories; foreign/missing
+    ids count as not_found and are never touched."""
+    if not payload.add_tags and not payload.remove_tags:
+        raise HTTPException(
+            status_code=422,
+            detail="provide add_tags and/or remove_tags.")
+    add = [tag.strip().lower()[:40] for tag in payload.add_tags
+           if tag.strip()]
+    remove = {memory_service.normalize_text(tag)
+              for tag in payload.remove_tags if tag.strip()}
+    updated, not_found = [], 0
+    for entry_id in dict.fromkeys(payload.ids):
+        entry = memory_service.get_memory(db, user.id, entry_id)
+        if entry is None:
+            not_found += 1
+            continue
+        tags = [tag for tag in (entry.tags or [])
+                if memory_service.normalize_text(tag) not in remove]
+        for tag in add:
+            if tag not in tags and len(tags) < 12:
+                tags.append(tag)
+        entry = memory_service.update_memory(db, entry, tags=tags)
+        updated.append(_enrich(memory_service.public(entry)))
+    if updated:
+        _audit(db, user, "memory.bulk_tagged", "")
+    return {"updated": len(updated), "not_found": not_found,
+            "memories": updated}
+
+
+@router.get("/memory/{entry_id}/explain")
+def explain(entry_id: str, user: User = Depends(current_user),
+            db: Session = Depends(get_db)):
+    """Why this memory is classified/ranked the way it is."""
+    entry = _own(db, user, entry_id)
+    classification = memory_service.classify_memory(
+        entry.title, entry.content, entry.tags)
+    related = memory_service.related_memories(db, user.id, entry, limit=5)
+    duplicates = memory_service.duplicate_candidates(
+        db, user.id, entry.title, entry.content, exclude_id=entry.id)
+    view = _enrich(memory_service.public(entry))
+    return {
+        "memory": view,
+        "classification": classification,
+        "review": memory_service.review_priority(entry),
+        "related_count": len(related),
+        "related_titles": [row["title"] for row in related],
+        "possible_duplicates": duplicates,
+        "terms": sorted(memory_service.significant_terms(
+            f"{entry.title} {entry.content}"))[:30],
+    }
 
 
 @router.get("/memory/{entry_id}")

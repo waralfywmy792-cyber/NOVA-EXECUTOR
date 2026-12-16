@@ -142,6 +142,7 @@ def build_steps(instruction: str) -> list[dict]:
             "max_attempts": definition.max_attempts,
             "timeout_seconds": definition.timeout_seconds,
             "result": None,
+            "evaluation": None,
             "error": None,
             "notes": [],
             "note": None,
@@ -250,6 +251,7 @@ def _normalize_steps(raw_steps) -> list[dict]:
         step.setdefault("timeout_seconds",
                         definition.timeout_seconds if definition else 300)
         step.setdefault("result", None)
+        step.setdefault("evaluation", None)
         step.setdefault("error", None)
         step.setdefault("notes", [step["note"]] if step.get("note") else [])
         step.setdefault("note", step["notes"][-1] if step["notes"] else None)
@@ -380,6 +382,11 @@ def dispatch_summary(assignment: AgentAssignment) -> dict:
         "total_attempts": sum(int(step.get("attempts") or 0)
                               for step in steps),
         "notes_count": sum(len(step.get("notes") or []) for step in steps),
+        "evaluated_steps": sum(
+            1 for s in steps if (s.get("evaluation") or {}).get("score") is not None),
+        "average_evaluation_score": _average_evaluation(steps),
+        "retry_candidates": retry_candidates(steps),
+        "blocked": blocked_map(steps),
         "graph_errors": validate_steps(steps),
         "created_at": assignment.created_at.isoformat(),
         "updated_at": assignment.updated_at.isoformat(),
@@ -496,6 +503,7 @@ def complete_step(db: Session, assignment: AgentAssignment, index,
         _event(step, "approved", "approved by completing the step")
     step["result"] = (result or "")[:MAX_RESULT] or None
     step["error"] = None
+    step["evaluation"] = evaluate_step_result(step, step["result"])
     _finish(step, "done")
     _event(step, "completed", step["result"] or "")
     _promote(steps)
@@ -713,3 +721,80 @@ def dispatch_stats(db: Session, user_id: str) -> dict:
             sum(progress_values) / len(progress_values), 1)
         if progress_values else 0.0,
     }
+
+
+# --- Result evaluation, retry candidates and the dispatch report. ---------
+
+_ERROR_MARKERS = ("failed", "error", "exception", "فشل", "خطأ", "استثناء")
+
+def evaluate_step_result(step: dict, result) -> dict:
+    """Score a completed step's result (score None when unrecorded).
+
+    Substance/criteria coverage earn points; error language in a supposedly
+    successful result costs them (flags done steps that read like failures).
+    """
+    text = str(result or "").strip()
+    if not text:
+        return {"score": None, "verdict": "unrecorded", "issues": ["no result recorded"]}
+    score = 30.0 + (20 if len(text) >= 80 else 10 if len(text) >= 30 else 0)
+    words = {word for item in step.get("acceptance_criteria") or []
+             for word in str(item).casefold().split() if len(word) > 3}
+    coverage = (round(100 * sum(1 for w in words if w in text.casefold())
+                      / len(words)) if words else 100)
+    score += 30.0 * coverage / 100 + (10 if step.get("notes") else 0)
+    issues = []
+    if any(marker in text.casefold() for marker in _ERROR_MARKERS):
+        score -= 30
+        issues.append("result mentions an error/failure")
+    if coverage < 15 and words:
+        issues.append("acceptance criteria barely addressed")
+    score = max(0, min(100, round(score)))
+    return {"score": score, "issues": issues, "chars": len(text),
+            "verdict": "pass" if score >= 70 else "review" if score >= 40 else "fail",
+            "criteria_coverage_percent": coverage}
+
+def _average_evaluation(steps: list[dict]) -> float | None:
+    scores = [s for s in ((step.get("evaluation") or {}).get("score")
+                          for step in steps) if s is not None]
+    return round(sum(scores) / len(scores), 1) if scores else None
+
+def retry_candidates(steps: list[dict]) -> list[dict]:
+    """Failed/skipped/cancelled steps and whether attempt budget remains."""
+    candidates = []
+    for step in steps:
+        if step["status"] not in ("failed", "skipped", "cancelled"):
+            continue
+        attempts = int(step.get("attempts") or 0)
+        maximum = int(step.get("max_attempts") or 1)
+        candidates.append({"index": step["index"], "agent": step["agent"],
+            "status": step["status"], "attempts": attempts, "max_attempts": maximum,
+            "budget_left": max(0, maximum - attempts),
+            "needs_force": step["status"] == "failed" and attempts >= maximum})
+    return candidates
+def blocked_map(steps: list[dict]) -> dict[str, list[int]]:
+    """Pending step index (str for JSON) -> unfinished dependencies."""
+    return {str(step["index"]): blocked_by(step, steps) for step in steps
+            if step["status"] == "pending" and blocked_by(step, steps)}
+
+def dispatch_report(assignment: AgentAssignment) -> dict:
+    """Summary plus per-step evaluations and concrete next actions."""
+    steps = _normalize_steps(assignment.steps)
+    summary = dispatch_summary(assignment)
+    scored = [s for s in steps if (s.get("evaluation") or {}).get("score") is not None]
+    weakest = min(scored, key=lambda s: s["evaluation"]["score"], default=None)
+    actions = []
+    if summary["pending_approvals"]:
+        actions.append(f"وافق على الخطوات المحمية: {summary['pending_approvals']} أو ألغِ التوزيع.")
+    if summary["current_steps"]:
+        actions.append(f"أكمل أو أفشل الخطوات الجارية: {summary['current_steps']}.")
+    for candidate in summary["retry_candidates"]:
+        force = " (تحتاج force لتجاوز الميزانية)" if candidate["needs_force"] else ""
+        actions.append(f"أعد محاولة الخطوة {candidate['index']} ({candidate['agent']}){force}.")
+    if assignment.status == "completed":
+        actions.append("اكتمل التوزيع؛ راجع تقييم كل خطوة قبل الاعتماد.")
+    return {**summary,
+            "evaluations": [{"index": s["index"], "agent": s["agent"], "status": s["status"],
+                             "evaluation": s.get("evaluation")} for s in steps],
+            "weakest_step": ({"index": weakest["index"], "agent": weakest["agent"],
+                              "score": weakest["evaluation"]["score"]} if weakest else None),
+            "next_actions_ar": actions or ["لا إجراء مطلوب الآن."]}

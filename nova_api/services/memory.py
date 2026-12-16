@@ -766,3 +766,34 @@ def memory_summary(db: Session, user_id: str,
         "stale_days": stale_days,
         "generated_at": now.isoformat(),
     }
+
+def keyword_cloud(db: Session, user_id: str,
+                  limit: int = 30) -> list[dict]:
+    """Frequent significant terms by document count (memories per
+    term, not raw occurrences, so one long note cannot dominate)."""
+    rows = _user_rows(db, user_id)
+    document_counts: Counter = Counter()
+    for entry in rows:
+        document_counts.update(_entry_terms(entry))
+    ranked = sorted(document_counts.items(), key=lambda i: (-i[1], i[0]))
+    return [{"keyword": term, "memories": count, "share":
+             round(count / len(rows), 3) if rows else 0.0}
+            for term, count in ranked[:max(1, min(limit, 100))]]
+
+
+def review_priority(entry: MemoryEntry,
+                    now: datetime | None = None) -> dict:
+    """Review urgency from age/importance/pinned: pinned or
+    importance-5 memories score near zero (already curated)."""
+    moment = now or datetime.now(timezone.utc)
+    age = _age_days(entry, moment)
+    score = min(50.0, age / 2.0)
+    score += (5 - int(entry.importance or 3)) * 8.0
+    if entry.pinned:
+        score -= 40.0
+    if not (entry.tags or []):
+        score += 5.0
+    score = round(max(0.0, score), 2)
+    band = "high" if score >= 60 else "normal" if score >= 30 else "low"
+    return {"score": score, "band": band, "age_days": round(age, 1),
+            "pinned": bool(entry.pinned), "importance": int(entry.importance or 0)}
