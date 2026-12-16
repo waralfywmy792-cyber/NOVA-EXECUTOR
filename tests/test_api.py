@@ -11,7 +11,7 @@ client = TestClient(app)
 
 def signed_in_client():
     response = client.post("/v1/auth/register", json={
-        "email": f"{uuid4().hex}@example.test",
+        "email": f"{uuid4().hex}@example.com",
         "password": "NOVA-test-password-2026!"
     })
     assert response.status_code == 201, response.text
@@ -29,7 +29,7 @@ def test_database_readiness():
     assert response.json()["database"] == "connected"
 
 def test_registration_and_login():
-    email = f"{uuid4().hex}@example.test"
+    email = f"{uuid4().hex}@example.com"
     payload = {"email": email, "password": "NOVA-test-password-2026!"}
     created = client.post("/v1/auth/register", json=payload)
     assert created.status_code == 201
@@ -40,7 +40,7 @@ def test_registration_and_login():
 
 def test_registration_rejects_short_password():
     response = client.post("/v1/auth/register", json={
-        "email": f"{uuid4().hex}@example.test", "password": "short"
+        "email": f"{uuid4().hex}@example.com", "password": "short"
     })
     assert response.status_code == 422
 

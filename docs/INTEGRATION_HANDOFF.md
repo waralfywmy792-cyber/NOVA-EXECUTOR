@@ -14,7 +14,7 @@ Deploy from the nova-foundation branch using the Dockerfile. Configure private v
 Set a persistent volume if using SQLite. The /ready endpoint checks database connectivity.
 
 ## Supabase
-Use the PostgreSQL connection string from Supabase as NOVA_DATABASE_URL. Runtime SQLAlchemy metadata creates the current application tables at startup. Existing SQL migration files remain useful as a reference and for managed migration workflows. Restrict database credentials and network access appropriately.
+Use the PostgreSQL connection string from Supabase as NOVA_DATABASE_URL. If applying SQL manually, run database/001_initial_schema.sql, database/002_nova_core.sql, then database/003_runtime_compat.sql in order. Runtime SQLAlchemy metadata creates missing tables on startup but does not alter existing tables; migrations are required for an existing database. Restrict credentials and network access appropriately.
 
 ## AI provider and NOVA VAULT
 The OpenAI-compatible gateway calls /chat/completions server-side. Users may save their provider credential using the authenticated /v1/vault/secrets endpoint. The credential is encrypted with NOVA_VAULT_ENCRYPTION_KEY and is never returned by list/create APIs. A server-level NOVA_AI_API_KEY can be used as fallback. Chat requires authentication and does not execute external actions.
