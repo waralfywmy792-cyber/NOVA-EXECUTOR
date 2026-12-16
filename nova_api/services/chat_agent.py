@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from nova_api.config import settings
 from nova_api.models import User
-from nova_api.services import lab_company, quickreply
+from nova_api.services import lab_company, quickreply, training_labs
 from nova_api.services import vorx as vorx_svc
 from nova_api.services.memory import normalize_text
 
@@ -30,6 +30,8 @@ _SECRET_ASK = (
 _SCAN_ASK = ("افحص الشركه", "افحص الشركة", "فحص الشركه", "فحص الشركة",
              "scan the company", "scan company", "افحص الشركه الوهميه",
              "افحص الشركة الوهمية")
+_LABS_ASK = ("افحص مواقع التعلم", "افحص المختبرات", "juice shop",
+             "webgoat", "dvwa", "مواقع التعلم", "مختبرات التعلم")
 _INSPECT_ASK = ("افحص النظام", "افحص الانظمه", "افحص الأنظمة",
                 "حاله النظام", "حالة النظام", "حاله الانظمه",
                 "inspect the system", "system status", "امسح بالرادار",
@@ -76,6 +78,22 @@ def handle_local_turn(db: Session, user: User, text: str) -> dict | None:
                   for item in report["missed"]]
         return {"reply": "\n".join(lines), "action": "lab_company_scan",
                 "report": report}
+    if _contains(text, _LABS_ASK):
+        report = training_labs.scan_all_training_labs()
+        lines = [report["scope_ar"], ""]
+        for lab in report["labs"]:
+            lines.append(lab["summary_ar"])
+            lines += [f"- لقيت: [{i['severity']}] {i['title_ar']}"
+                      for i in lab["found"]]
+            lines += [f"- فاتني: [{i['severity']}] {i['title_ar']} "
+                      f"({i['why_missed_ar']})" for i in lab["missed"]]
+            lines.append("")
+        lines.append(
+            f"المجموع: {report['found_count']} من "
+            f"{report['total_count']}، في {report['duration_ms']} "
+            "مللي ثانية.")
+        return {"reply": "\n".join(lines),
+                "action": "training_labs_scan", "report": report}
     if _contains(text, _INSPECT_ASK):
         result = vorx_svc.run(db, user, command="امسح بالرادار",
                               text=text)
