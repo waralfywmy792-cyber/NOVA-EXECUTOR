@@ -349,3 +349,18 @@ def model_inventory() -> list[dict]:
             "indexes": sorted(index.name for index in table.indexes if index.name),
         })
     return inventory
+
+
+class AccessInvite(Base):
+    """Single-use or bounded invitation; only a hash of the bearer code is stored."""
+    __tablename__ = "vax_access_invites"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    email: Mapped[str | None] = mapped_column(String(320), nullable=True, index=True)
+    created_by: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("vax_users.id", ondelete="CASCADE"), index=True)
+    max_uses: Mapped[int] = mapped_column(default=1, nullable=False, server_default="1")
+    uses: Mapped[int] = mapped_column(default=0, nullable=False, server_default="0")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
