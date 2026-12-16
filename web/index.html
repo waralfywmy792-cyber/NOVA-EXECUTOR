@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#12060f">
-<meta name="description" content="VAX — ذكاء اصطناعي تكلمه ويرد، ويفحص من الشات نفسه بإذن مكتوب.">
+<meta name="theme-color" content="#090711">
+<meta name="description" content="VAX — مساعدك الذكي لتنفيذ المهام المسموح بها وفحص الأنظمة بإذن.">
 <meta name="color-scheme" content="dark">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -12,54 +12,58 @@
 <meta name="apple-mobile-web-app-title" content="VAX">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/web/icon.svg" type="image/svg+xml">
-<title>VAX</title>
+<title>VAX — AI Workspace</title>
 <link rel="stylesheet" href="/web/app.css">
 </head>
 <body>
-<main class="chat-shell" aria-label="شات VAX">
+<main class="chat-shell" aria-label="مساحة عمل VAX">
   <header class="chat-header">
-    <img class="logo" src="/web/icon.svg" alt="شعار VAX" width="46" height="46">
-    <div class="brand">
-      <b>VAX</b>
-      <span>ذكاء اصطناعي · افحص من الشات</span>
+    <div class="brand-lockup">
+      <img class="logo" src="/web/icon.svg" alt="شعار VAX" width="48" height="48">
+      <div class="brand">
+        <b>VAX<span class="brand-dot">.</span></b>
+        <span>INTELLIGENCE WORKSPACE</span>
+      </div>
     </div>
-    <button id="clear-chat" class="clear-chat" type="button">امسح الشات</button>
+    <div class="header-actions">
+      <span class="system-status"><i></i> مساحة العمل جاهزة</span>
+      <button id="clear-chat" class="clear-chat" type="button" aria-label="مسح المحادثة">محادثة جديدة</button>
+    </div>
   </header>
 
-  <section id="messages" class="messages" aria-live="polite" aria-label="رسائل الشات">
+  <section id="messages" class="messages" aria-live="polite" aria-label="رسائل المحادثة">
     <div class="welcome" id="welcome">
-      <img class="welcome-logo" src="/web/icon.svg" alt="" width="96" height="96">
-      <h1>أهلاً يا صابر، أنا VAX</h1>
-      <p>كلمني في أي موضوع وهرد عليك. ولما تقولي «افحص» هنفذ الفحص
-         من الشات نفسه وأرد بالتقرير. فحص موقع حقيقي لازم إذن مكتوب
-         مسجل الأول، ومن غير إذن هرفض.</p>
+      <div class="welcome-emblem"><img class="welcome-logo" src="/web/icon.svg" alt="" width="92" height="92"></div>
+      <div class="eyebrow"><span></span> YOUR AI WORKSPACE</div>
+      <h1>أهلاً بك في <span>VAX</span></h1>
+      <p>مساحة واحدة للتفكير والمساعدة وتنفيذ المهام المسموح بها.<br>اكتب طلبك وابدأ المحادثة.</p>
       <div class="chips">
-        <button type="button" class="chip" data-send="افحص النظام">افحص النظام</button>
-        <button type="button" class="chip" data-send="افحص مختبر تدريب">افحص مختبر تدريب</button>
-        <button type="button" class="chip" data-send="ايه الحاجات اللي بتقدر تعملها دلوقتي؟">بتقدر تعمل إيه؟</button>
+        <button type="button" class="chip" data-send="افحص النظام">⌁　افحص النظام</button>
+        <button type="button" class="chip" data-send="افحص مختبر تدريب">◈　افحص مختبر تدريب</button>
+        <button type="button" class="chip" data-send="ايه الحاجات اللي بتقدر تعملها دلوقتي؟">✳　استكشف قدرات VAX</button>
       </div>
+      <div class="welcome-note">الفحوصات على الأنظمة الحقيقية تتطلب إذناً مكتوباً مسجلاً أولاً.</div>
     </div>
   </section>
 
   <form id="auth-form" class="auth-form" hidden>
-    <p>سجل دخولك عشان تكلم VAX:</p>
-    <input id="auth-email" type="email" autocomplete="email" required
-           maxlength="320" placeholder="البريد الإلكتروني" aria-label="البريد الإلكتروني">
-    <input id="auth-password" type="password" autocomplete="current-password"
-           required minlength="12" maxlength="128"
-           placeholder="كلمة السر (12 حرف على الأقل)" aria-label="كلمة السر">
+    <p>سجّل دخولك إلى VAX:</p>
+    <input id="auth-email" type="email" autocomplete="email" required maxlength="320" placeholder="البريد الإلكتروني" aria-label="البريد الإلكتروني">
+    <input id="auth-password" type="password" autocomplete="current-password" required minlength="12" maxlength="128" placeholder="كلمة السر (12 حرف على الأقل)" aria-label="كلمة السر">
     <div class="auth-actions">
       <button type="submit" id="auth-login">دخول</button>
-      <button type="button" id="auth-register">حساب جديد</button>
+      <button type="button" id="auth-register">إنشاء حساب</button>
     </div>
     <p id="auth-error" class="auth-error" role="status"></p>
   </form>
 
   <form id="chat-form" class="composer">
     <label class="visually-hidden" for="chat-input">اكتب رسالتك</label>
-    <textarea id="chat-input" rows="1" maxlength="4000" required
-              placeholder="اكتب رسالتك هنا…" autocomplete="off"></textarea>
-    <button id="chat-send" type="submit">ابعت</button>
+    <div class="composer-inner">
+      <textarea id="chat-input" rows="1" maxlength="4000" required placeholder="اكتب رسالتك إلى VAX..." autocomplete="off"></textarea>
+      <button id="chat-send" type="submit" aria-label="إرسال الرسالة"><span>إرسال</span><b>↑</b></button>
+    </div>
+    <div class="composer-foot"><span><i></i> VAX جاهز للمساعدة</span><span>قد تحتاج بعض المهام إلى تأكيد منك</span></div>
   </form>
 </main>
 <script src="/web/app.js"></script>
