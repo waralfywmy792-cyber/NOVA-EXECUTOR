@@ -15,4 +15,9 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install --upgrade pip
       - run: pip install -e ".[dev]"
+      - run: python -m compileall -q nova_api
       - run: pytest -q
+      - name: Build API container
+        run: docker build -t nova-api:test .
+      - name: Build background worker container
+        run: docker build -f Dockerfile.worker -t nova-worker:test .
