@@ -1,6 +1,6 @@
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from nova_api.config import settings
 from nova_api.db import get_db
@@ -85,7 +85,15 @@ async def run_task(task_id: UUID, user: User = Depends(current_user), db: Sessio
             user_key = decrypt_secret(secret.encrypted_value)
         except ValueError as exc:
             raise HTTPException(status_code=503, detail="Stored provider credential cannot be decrypted; check NOVA_VAULT_ENCRYPTION_KEY.") from exc
-    task.status = "running"
+
+    # Atomic transition prevents two concurrent requests from running the same task.
+    transition = db.execute(
+        update(Task).where(Task.id == str(task_id), Task.user_id == user.id, Task.status == "queued")
+        .values(status="running")
+    )
+    if transition.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This task has already started or changed state.")
     db.add(AuditEvent(user_id=user.id, task_id=task.id, event_type="task.analysis.started", details={}))
     db.commit()
     try:
@@ -100,6 +108,11 @@ async def run_task(task_id: UUID, user: User = Depends(current_user), db: Sessio
         db.add(AuditEvent(user_id=user.id, task_id=task.id, event_type="task.analysis.failed", details={"reason":"provider_error"}))
         db.commit()
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+    except Exception as exc:
+        task.status = "failed"
+        db.add(AuditEvent(user_id=user.id, task_id=task.id, event_type="task.analysis.failed", details={"reason":"internal_error"}))
+        db.commit()
+        raise HTTPException(status_code=500, detail="The analysis pipeline failed unexpectedly.") from exc
     task.result = result
     task.status = "completed"
     db.add(AuditEvent(user_id=user.id, task_id=task.id, event_type="task.analysis.completed",

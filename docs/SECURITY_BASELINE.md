@@ -1,8 +1,22 @@
-# Security baseline
+# Security baseline and known limitations
 
-- Never commit `.env`, API keys, database URLs, or access tokens.
-- Provider keys must remain server-side and must never be sent to mobile clients.
-- Use least-privilege database credentials and TLS in deployment.
-- Task intake is not a shell; arbitrary command execution is disabled.
-- Production requires authentication, authorization, audit logs, rate limits, secret encryption, and approval gates.
-- Destructive operations must be scoped and require explicit user confirmation.
+## Implemented
+- Provider keys and authentication secrets are server-side only; no secrets are committed.
+- Passwords are stored as salted scrypt hashes.
+- Signed, expiring bearer tokens protect task, approval, vault, and chat endpoints.
+- Task, approval, and vault queries are scoped to the authenticated user.
+- Vault values are encrypted with Fernet using a server-side NOVA_VAULT_ENCRYPTION_KEY; APIs return metadata only.
+- API responses receive basic security headers; versioned API responses use Cache-Control: no-store.
+- High-impact requests are paused for human approval. Approval records do not run actions.
+- The model pipeline is analysis-only and has no tool execution capability.
+
+## Not yet production-ready
+- Registration and login are not rate-limited; email verification and password reset are absent.
+- Bearer tokens cannot currently be revoked before expiry.
+- There is no full CSRF/session-hardening design for browser cookie authentication (the current web UI keeps a token in sessionStorage).
+- The high-impact classifier is heuristic and is not an authorization boundary.
+- Vault master-key rotation and secret re-encryption are not implemented.
+- There is no background worker isolation, command sandbox, browser allowlist, or external-action tool registry.
+- Database migrations/backups, production monitoring, abuse detection, load testing, and independent security testing remain required.
+
+Never commit .env files, provider keys, database URLs, auth secrets, or Fernet keys. Do not expose this development service publicly or connect it to privileged accounts until the remaining controls have been implemented and independently reviewed.
