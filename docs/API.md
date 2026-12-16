@@ -57,3 +57,12 @@ export NOVA_VAULT_ENCRYPTION_KEY=... # Fernet key
 uvicorn nova_api.main:app --port 8000
 python -m nova_api.worker          # second process
 ```
+
+## Notifications, preferences, metrics, data
+- `GET /v1/notifications?unread_only=&limit=`, `POST /v1/notifications/{id}/read`,
+  `POST /v1/notifications/read-all`, `DELETE /v1/notifications/{id}`
+- `GET/PUT /v1/preferences` — validated language/theme/timezone/agent settings
+- `GET /v1/metrics` — runtime counters plus the caller's workspace totals
+- `GET /v1/data/export` — the caller's data as JSON (never passwords or
+  vault values); `POST /v1/data/import` restores memories and preferences,
+  skipping duplicates

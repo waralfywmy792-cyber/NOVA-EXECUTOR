@@ -18,6 +18,11 @@ from nova_api.routes.sandbox import router as sandbox_router
 from nova_api.routes.memory import router as memory_router
 from nova_api.routes.dispatch import router as dispatch_router
 from nova_api.routes.browser import router as browser_router
+from nova_api.routes.notifications import router as notifications_router
+from nova_api.routes.preferences import router as preferences_router
+from nova_api.routes.metrics import router as metrics_router
+from nova_api.routes.data_portability import router as data_router
+from nova_api.services.metrics import record_request
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -39,6 +44,7 @@ async def security_headers(request: Request, call_next):
         if too_big:
             return JSONResponse(status_code=413, content={"detail": "Request body too large."})
     response = await call_next(request)
+    record_request(request.method, response.status_code)
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self' 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
@@ -65,6 +71,10 @@ app.include_router(sandbox_router, prefix="/v1", tags=["sandbox"])
 app.include_router(memory_router, prefix="/v1", tags=["memory"])
 app.include_router(dispatch_router, prefix="/v1", tags=["dispatch"])
 app.include_router(browser_router, prefix="/v1", tags=["browser"])
+app.include_router(notifications_router, prefix="/v1", tags=["notifications"])
+app.include_router(preferences_router, prefix="/v1", tags=["preferences"])
+app.include_router(metrics_router, prefix="/v1", tags=["metrics"])
+app.include_router(data_router, prefix="/v1", tags=["data"])
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 app.mount("/web", StaticFiles(directory=WEB_DIR), name="web")
