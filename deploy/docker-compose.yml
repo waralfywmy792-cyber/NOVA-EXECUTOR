@@ -1,0 +1,61 @@
+# NOVA EXECUTOR production compose file.
+# Secrets are read from the environment / a local .env file that is never
+# committed.  Copy .env.example to .env, fill real values there, and keep
+# that file out of git (it is gitignored).  No secret values live here.
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      NOVA_ENVIRONMENT: production
+      NOVA_DATABASE_URL: ${NOVA_DATABASE_URL:?set NOVA_DATABASE_URL in .env}
+      NOVA_AUTH_SECRET: ${NOVA_AUTH_SECRET:?set NOVA_AUTH_SECRET in .env}
+      NOVA_VAULT_ENCRYPTION_KEY: ${NOVA_VAULT_ENCRYPTION_KEY:-}
+      NOVA_AI_PROVIDER: ${NOVA_AI_PROVIDER:-none}
+      NOVA_AI_API_KEY: ${NOVA_AI_API_KEY:-}
+      NOVA_INTEGRATION_ALLOWED_HOSTS: ${NOVA_INTEGRATION_ALLOWED_HOSTS:-}
+      NOVA_EMAIL_PROVIDER: ${NOVA_EMAIL_PROVIDER:-none}
+      NOVA_EMAIL_API_KEY: ${NOVA_EMAIL_API_KEY:-}
+      NOVA_EMAIL_FROM: ${NOVA_EMAIL_FROM:-}
+      NOVA_APP_BASE_URL: ${NOVA_APP_BASE_URL:-}
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  worker:
+    build:
+      context: ..
+      dockerfile: Dockerfile.worker
+    restart: unless-stopped
+    environment:
+      NOVA_ENVIRONMENT: production
+      NOVA_DATABASE_URL: ${NOVA_DATABASE_URL:?set NOVA_DATABASE_URL in .env}
+      NOVA_AUTH_SECRET: ${NOVA_AUTH_SECRET:?set NOVA_AUTH_SECRET in .env}
+      NOVA_VAULT_ENCRYPTION_KEY: ${NOVA_VAULT_ENCRYPTION_KEY:-}
+      NOVA_AI_PROVIDER: ${NOVA_AI_PROVIDER:-none}
+      NOVA_AI_API_KEY: ${NOVA_AI_API_KEY:-}
+    depends_on:
+      - api
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nova}
+      POSTGRES_USER: ${POSTGRES_USER:-nova}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - nova-db-data:/var/lib/postgresql/data
+    # No host port published: the database is reachable only inside the
+    # compose network.
+
+volumes:
+  nova-db-data:

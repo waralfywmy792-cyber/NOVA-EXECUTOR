@@ -1,0 +1,23 @@
+name: nova_executor_mobile
+description: >-
+  NOVA EXECUTOR mobile client (Flutter). Talks to the NOVA API for
+  registration/login, VORX system status, radar status and quick replies.
+  No secrets are bundled in the app; the server address is entered by the
+  user and the access token lives only in memory for the session.
+publish_to: "none"
+version: 0.1.0
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+  flutter: ">=3.19.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

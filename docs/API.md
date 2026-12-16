@@ -154,3 +154,11 @@ python -m nova_api.worker          # second process
 - `GET /v1/data/export` — the caller's data as JSON (never passwords or
   vault values); `POST /v1/data/import` restores memories and preferences,
   skipping duplicates
+
+## Quick Reply (نظام الرد السريع)
+- `POST /v1/quickreply/reply` `{text, name?}` — instant stored reply
+  with intent/confidence/source/duration_ms, or `needs_ai: true`
+- `POST /v1/quickreply/detect`, `GET /v1/quickreply/catalog`
+- `GET/PUT /v1/quickreply/templates`,
+  `DELETE /v1/quickreply/templates/{slug}` — owner templates
+- `GET /v1/quickreply/stats`, `POST /v1/quickreply/cache/clear`
