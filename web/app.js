@@ -1,27 +1,27 @@
 const $=id=>document.getElementById(id);
 let registering=false;
-let token=sessionStorage.getItem('nova_access_token');
+let token=sessionStorage.getItem('vax_access_token');
 const chatMessages=[];
-let conversationId=sessionStorage.getItem('nova_conversation_id');
+let conversationId=sessionStorage.getItem('vax_conversation_id');
 async function checkApi(){try{const r=await fetch('/health');if(!r.ok)throw Error();$('api-status').textContent='Online';$('api-status').previousElementSibling.style.background='#72d6a0'}catch{$('api-status').textContent='Offline'}}
 function showWorkspace(email){$('auth-panel').hidden=true;$('workspace').hidden=false;$('profile').textContent=(email||'Workspace')+' · Sign out';loadTasks();loadVault();renderAgentGrid();loadConversations();loadTools();loadMemory();loadDispatch();loadApprovalsFull();loadSessions();loadWorkspace()}
-function showAuth(){token=null;sessionStorage.removeItem('nova_access_token');chatMessages.length=0;$('auth-panel').hidden=false;$('workspace').hidden=true;$('profile').textContent='Guest workspace';$('task-list').replaceChildren();$('approval-list').replaceChildren();$('vault-list').replaceChildren();$('vault-key').value='';$('chat-messages').replaceChildren();appendChatBubble('assistant',"Hello. I'm NOVA BRAIN. What would you like to work on?");$('chat-error').textContent='';}
+function showAuth(){token=null;sessionStorage.removeItem('vax_access_token');chatMessages.length=0;$('auth-panel').hidden=false;$('workspace').hidden=true;$('profile').textContent='Guest workspace';$('task-list').replaceChildren();$('approval-list').replaceChildren();$('vault-list').replaceChildren();$('vault-key').value='';$('chat-messages').replaceChildren();appendChatBubble('assistant',"Hello. I'm VAX BRAIN. What would you like to work on?");$('chat-error').textContent='';}
 $('profile').addEventListener('click',()=>{if(token)showAuth()});
 document.querySelectorAll('.nav[data-panel]').forEach(button=>button.addEventListener('click',()=>{document.querySelectorAll('.nav').forEach(x=>x.classList.remove('active'));button.classList.add('active');document.querySelectorAll('.workspace-panel').forEach(x=>x.hidden=true);const panel=$(button.dataset.panel);panel.hidden=false;if(button.dataset.scroll){$(button.dataset.scroll).scrollIntoView({behavior:'smooth'})}else panel.scrollIntoView({behavior:'smooth',block:'start'})}));
-$('auth-switch').addEventListener('click',()=>{registering=!registering;$('auth-title').textContent=registering?'Create your NOVA account':'Welcome to NOVA';$('auth-description').textContent=registering?'Your private workspace starts here.':'Sign in to access your private workspace.';$('auth-submit').textContent=registering?'Create account':'Sign in';$('auth-switch').textContent=registering?'Already registered? Sign in':'New here? Create an account';$('password').autocomplete=registering?'new-password':'current-password';$('auth-error').textContent=''});
-$('auth-form').addEventListener('submit',async e=>{e.preventDefault();const button=$('auth-submit');button.disabled=true;button.textContent='Please wait…';$('auth-error').textContent='';try{const response=await fetch(registering?'/v1/auth/register':'/v1/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('email').value.trim(),password:$('password').value})});const data=await response.json();if(!response.ok)throw Error(data.detail||'Authentication failed');token=data.access_token;sessionStorage.setItem('nova_access_token',token);showWorkspace(data.email)}catch(err){$('auth-error').textContent=err.message}finally{button.disabled=false;button.textContent=registering?'Create account':'Sign in'}});
-async function loadTasks(){if(!token)return;try{const r=await fetch('/v1/tasks',{headers:{Authorization:'Bearer '+token}});if(r.status===401){showAuth();return}if(!r.ok)throw Error('Could not load tasks');const tasks=await r.json();$('task-list').replaceChildren();if(!tasks.length){$('task-list').textContent='No tasks yet.'}for(const task of tasks){const item=document.createElement('div');item.className='task-row';const title=document.createElement('b');title.textContent=task.instruction;const meta=document.createElement('small');meta.textContent=task.status.replaceAll('_',' ').toUpperCase()+' · priority '+(task.priority??0)+' · '+(task.progress??0)+'%'+(task.stage?' · '+task.stage:'')+' · attempt '+(task.attempt??0)+' · '+new Date(task.created_at).toLocaleString();item.append(title,meta);if(task.status==='queued'){const run=document.createElement('button');run.className='small-action';run.textContent='Run NOVA analysis';run.addEventListener('click',()=>runTask(task.id,run));item.append(run)}if(task.result?.agents?.length){const details=document.createElement('details');const summary=document.createElement('summary');summary.textContent='View agent analysis';details.append(summary);for(const agent of task.result.agents){const block=document.createElement('div');block.className='agent-output';const name=document.createElement('b');name.textContent=agent.key.toUpperCase();const output=document.createElement('p');output.textContent=agent.output;block.append(name,output);details.append(block)}item.append(details)}$('task-list').append(item)}await loadApprovals()}catch(err){$('task-list').textContent=err.message}}
+$('auth-switch').addEventListener('click',()=>{registering=!registering;$('auth-title').textContent=registering?'Create your VAX account':'Welcome to VAX';$('auth-description').textContent=registering?'Your private workspace starts here.':'Sign in to access your private workspace.';$('auth-submit').textContent=registering?'Create account':'Sign in';$('auth-switch').textContent=registering?'Already registered? Sign in':'New here? Create an account';$('password').autocomplete=registering?'new-password':'current-password';$('auth-error').textContent=''});
+$('auth-form').addEventListener('submit',async e=>{e.preventDefault();const button=$('auth-submit');button.disabled=true;button.textContent='Please wait…';$('auth-error').textContent='';try{const response=await fetch(registering?'/v1/auth/register':'/v1/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('email').value.trim(),password:$('password').value})});const data=await response.json();if(!response.ok)throw Error(data.detail||'Authentication failed');token=data.access_token;sessionStorage.setItem('vax_access_token',token);showWorkspace(data.email)}catch(err){$('auth-error').textContent=err.message}finally{button.disabled=false;button.textContent=registering?'Create account':'Sign in'}});
+async function loadTasks(){if(!token)return;try{const r=await fetch('/v1/tasks',{headers:{Authorization:'Bearer '+token}});if(r.status===401){showAuth();return}if(!r.ok)throw Error('Could not load tasks');const tasks=await r.json();$('task-list').replaceChildren();if(!tasks.length){$('task-list').textContent='No tasks yet.'}for(const task of tasks){const item=document.createElement('div');item.className='task-row';const title=document.createElement('b');title.textContent=task.instruction;const meta=document.createElement('small');meta.textContent=task.status.replaceAll('_',' ').toUpperCase()+' · priority '+(task.priority??0)+' · '+(task.progress??0)+'%'+(task.stage?' · '+task.stage:'')+' · attempt '+(task.attempt??0)+' · '+new Date(task.created_at).toLocaleString();item.append(title,meta);if(task.status==='queued'){const run=document.createElement('button');run.className='small-action';run.textContent='Run VAX analysis';run.addEventListener('click',()=>runTask(task.id,run));item.append(run)}if(task.result?.agents?.length){const details=document.createElement('details');const summary=document.createElement('summary');summary.textContent='View agent analysis';details.append(summary);for(const agent of task.result.agents){const block=document.createElement('div');block.className='agent-output';const name=document.createElement('b');name.textContent=agent.key.toUpperCase();const output=document.createElement('p');output.textContent=agent.output;block.append(name,output);details.append(block)}item.append(details)}$('task-list').append(item)}await loadApprovals()}catch(err){$('task-list').textContent=err.message}}
 async function loadApprovals(){if(!token)return;try{const response=await fetch('/v1/approvals',{headers:{Authorization:'Bearer '+token}});if(!response.ok)throw Error();const items=(await response.json()).filter(x=>x.decision==='pending');$('approval-list').replaceChildren();if(!items.length){$('approval-list').textContent='No pending approvals.';return}for(const approval of items){const row=document.createElement('div');row.className='task-row';const text=document.createElement('b');text.textContent=approval.instruction;const note=document.createElement('small');note.textContent='This records your consent only; it does not execute the task.';row.append(text,note);for(const decision of ['approved','rejected']){const button=document.createElement('button');button.className='small-action';button.textContent=decision==='approved'?'Approve plan':'Reject';button.addEventListener('click',async()=>{button.disabled=true;try{const r=await fetch('/v1/approvals/'+approval.id,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({decision})});if(!r.ok)throw Error('Could not save decision');await loadTasks()}catch(e){button.disabled=false;note.textContent=e.message}});row.append(button)}$('approval-list').append(row)}}catch{$('approval-list').textContent='Could not load approvals.'}}
-async function runTask(id,button){button.disabled=true;button.textContent='Agents working…';try{const response=await fetch('/v1/tasks/'+id+'/run',{method:'POST',headers:{Authorization:'Bearer '+token}});const data=await response.json();if(!response.ok)throw Error(data.detail||'Analysis failed');await loadTasks()}catch(error){button.disabled=false;button.textContent='Run NOVA analysis';$('result').hidden=false;$('task-status').textContent='NOT RUN';$('result-message').textContent=error.message}}
+async function runTask(id,button){button.disabled=true;button.textContent='Agents working…';try{const response=await fetch('/v1/tasks/'+id+'/run',{method:'POST',headers:{Authorization:'Bearer '+token}});const data=await response.json();if(!response.ok)throw Error(data.detail||'Analysis failed');await loadTasks()}catch(error){button.disabled=false;button.textContent='Run VAX analysis';$('result').hidden=false;$('task-status').textContent='NOT RUN';$('result-message').textContent=error.message}}
 $('refresh-tasks').addEventListener('click',loadTasks);
 $('send').addEventListener('click',async()=>{const instruction=$('command').value.trim();if(!instruction){$('command').focus();return}const button=$('send');button.disabled=true;button.textContent='Preparing…';try{const response=await fetch('/v1/tasks',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({instruction})});const data=await response.json();if(response.status===401){showAuth();throw Error('Please sign in again.')}if(!response.ok)throw Error(data.detail||'Request failed');const preview=await fetch('/v1/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instruction})});const plan=preview.ok?await preview.json():{agents:[],note:'Plan preview unavailable.'};$('result').hidden=false;$('task-status').textContent=String(data.status||'QUEUED').toUpperCase();$('result-message').textContent=data.message+' '+(plan.note||'');$('agents').replaceChildren(...plan.agents.map(agent=>{const el=document.createElement('span');el.className='agent';el.textContent=agent.name;return el}));$('command').value='';await loadTasks()}catch(error){$('result').hidden=false;$('task-status').textContent='ERROR';$('result-message').textContent=error.message;$('agents').replaceChildren()}finally{button.disabled=false;button.textContent='Prepare plan ↗'}});
-$('chat-form').addEventListener('submit',async e=>{e.preventDefault();const content=$('chat-input').value.trim();if(!content)return;const button=$('chat-send');button.disabled=true;$('chat-error').textContent='';chatMessages.push({role:'user',content});appendChatBubble('user',content);$('chat-input').value='';try{const response=await fetch('/v1/chat',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({messages:chatMessages.slice(-20),conversation_id:conversationId})});const data=await response.json();if(!response.ok)throw Error(data.detail||'Chat request failed');conversationId=data.conversation_id;sessionStorage.setItem('nova_conversation_id',conversationId);chatMessages.push({role:'assistant',content:data.reply});appendChatBubble('assistant',data.reply);await loadConversations()}catch(err){$('chat-error').textContent=err.message;chatMessages.pop()}finally{button.disabled=false}});
+$('chat-form').addEventListener('submit',async e=>{e.preventDefault();const content=$('chat-input').value.trim();if(!content)return;const button=$('chat-send');button.disabled=true;$('chat-error').textContent='';chatMessages.push({role:'user',content});appendChatBubble('user',content);$('chat-input').value='';try{const response=await fetch('/v1/chat',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({messages:chatMessages.slice(-20),conversation_id:conversationId})});const data=await response.json();if(!response.ok)throw Error(data.detail||'Chat request failed');conversationId=data.conversation_id;sessionStorage.setItem('vax_conversation_id',conversationId);chatMessages.push({role:'assistant',content:data.reply});appendChatBubble('assistant',data.reply);await loadConversations()}catch(err){$('chat-error').textContent=err.message;chatMessages.pop()}finally{button.disabled=false}});
 function appendChatBubble(role,content){const bubble=document.createElement('div');bubble.className='chat-bubble '+role;bubble.textContent=content;$('chat-messages').append(bubble);$('chat-messages').scrollTop=$('chat-messages').scrollHeight}
-async function loadConversations(){if(!token)return;try{const response=await fetch('/v1/conversations',{headers:{Authorization:'Bearer '+token}});if(!response.ok)throw Error();const items=await response.json();const picker=$('conversation-picker');picker.replaceChildren();const blank=document.createElement('option');blank.value='';blank.textContent='Recent conversations';picker.append(blank);for(const item of items){const option=document.createElement('option');option.value=item.id;option.textContent=item.title;picker.append(option)}if(conversationId&&!items.some(x=>x.id===conversationId))conversationId=null;if(!conversationId&&items.length){conversationId=items[0].id;sessionStorage.setItem('nova_conversation_id',conversationId)}picker.value=conversationId||'';if(conversationId)await loadConversation(conversationId)}catch{$('chat-error').textContent='Could not load saved conversations.'}}
-async function loadConversation(id){const response=await fetch('/v1/conversations/'+id+'/messages',{headers:{Authorization:'Bearer '+token}});if(!response.ok)throw Error('Could not load this conversation');const items=await response.json();chatMessages.length=0;$('chat-messages').replaceChildren();for(const item of items){chatMessages.push({role:item.role,content:item.content});appendChatBubble(item.role,item.content)}if(!items.length)appendChatBubble('assistant',"Hello. I'm NOVA BRAIN. What would you like to work on?")}
-$('conversation-picker').addEventListener('change',async()=>{conversationId=$('conversation-picker').value||null;if(conversationId)sessionStorage.setItem('nova_conversation_id',conversationId);else sessionStorage.removeItem('nova_conversation_id');chatMessages.length=0;$('chat-messages').replaceChildren();if(conversationId)await loadConversation(conversationId);else appendChatBubble('assistant',"Hello. I'm NOVA BRAIN. What would you like to work on?")});
-$('new-conversation').addEventListener('click',()=>{conversationId=null;sessionStorage.removeItem('nova_conversation_id');chatMessages.length=0;$('conversation-picker').value='';$('chat-messages').replaceChildren();appendChatBubble('assistant',"New conversation started. What would you like to work on?")});
-function renderAgentGrid(){const agents=[['NOVA BRAIN','Coordinates the three-stage task analysis.','Active in analysis'],['RESEARCH','Structures evidence gathering and unknowns.','Prompt role'],['CODER','Proposes code and tests.','Prompt role'],['SECURITY','Reviews privacy and safety risks.','Prompt role'],['EXECUTOR','Plans safe steps; no commands are run.','Not connected'],['BROWSER','Plans browser workflows; no browsing is run.','Not connected'],['ANALYST','Analyzes and compares information.','Prompt role'],['TESTER','Designs validation cases; does not run tests.','Prompt role'],['SHADOW','Independently reviews model outputs.','Active in analysis'],['SIMULATOR','Describes outcomes and failure modes.','Prompt role']];$('agent-grid').replaceChildren();for(const [name,desc,state] of agents){const card=document.createElement('div');card.className='agent-card';const title=document.createElement('b');title.textContent=name;const p=document.createElement('p');p.textContent=desc;const small=document.createElement('small');small.textContent=state;card.append(title,p,small);$('agent-grid').append(card)}}
+async function loadConversations(){if(!token)return;try{const response=await fetch('/v1/conversations',{headers:{Authorization:'Bearer '+token}});if(!response.ok)throw Error();const items=await response.json();const picker=$('conversation-picker');picker.replaceChildren();const blank=document.createElement('option');blank.value='';blank.textContent='Recent conversations';picker.append(blank);for(const item of items){const option=document.createElement('option');option.value=item.id;option.textContent=item.title;picker.append(option)}if(conversationId&&!items.some(x=>x.id===conversationId))conversationId=null;if(!conversationId&&items.length){conversationId=items[0].id;sessionStorage.setItem('vax_conversation_id',conversationId)}picker.value=conversationId||'';if(conversationId)await loadConversation(conversationId)}catch{$('chat-error').textContent='Could not load saved conversations.'}}
+async function loadConversation(id){const response=await fetch('/v1/conversations/'+id+'/messages',{headers:{Authorization:'Bearer '+token}});if(!response.ok)throw Error('Could not load this conversation');const items=await response.json();chatMessages.length=0;$('chat-messages').replaceChildren();for(const item of items){chatMessages.push({role:item.role,content:item.content});appendChatBubble(item.role,item.content)}if(!items.length)appendChatBubble('assistant',"Hello. I'm VAX BRAIN. What would you like to work on?")}
+$('conversation-picker').addEventListener('change',async()=>{conversationId=$('conversation-picker').value||null;if(conversationId)sessionStorage.setItem('vax_conversation_id',conversationId);else sessionStorage.removeItem('vax_conversation_id');chatMessages.length=0;$('chat-messages').replaceChildren();if(conversationId)await loadConversation(conversationId);else appendChatBubble('assistant',"Hello. I'm VAX BRAIN. What would you like to work on?")});
+$('new-conversation').addEventListener('click',()=>{conversationId=null;sessionStorage.removeItem('vax_conversation_id');chatMessages.length=0;$('conversation-picker').value='';$('chat-messages').replaceChildren();appendChatBubble('assistant',"New conversation started. What would you like to work on?")});
+function renderAgentGrid(){const agents=[['VAX BRAIN','Coordinates the three-stage task analysis.','Active in analysis'],['RESEARCH','Structures evidence gathering and unknowns.','Prompt role'],['CODER','Proposes code and tests.','Prompt role'],['SECURITY','Reviews privacy and safety risks.','Prompt role'],['EXECUTOR','Plans safe steps; no commands are run.','Not connected'],['BROWSER','Plans browser workflows; no browsing is run.','Not connected'],['ANALYST','Analyzes and compares information.','Prompt role'],['TESTER','Designs validation cases; does not run tests.','Prompt role'],['SHADOW','Independently reviews model outputs.','Active in analysis'],['SIMULATOR','Describes outcomes and failure modes.','Prompt role']];$('agent-grid').replaceChildren();for(const [name,desc,state] of agents){const card=document.createElement('div');card.className='agent-card';const title=document.createElement('b');title.textContent=name;const p=document.createElement('p');p.textContent=desc;const small=document.createElement('small');small.textContent=state;card.append(title,p,small);$('agent-grid').append(card)}}
 async function loadVault(){if(!token)return;try{const response=await fetch('/v1/vault/secrets',{headers:{Authorization:'Bearer '+token}});if(!response.ok)throw Error();const secrets=await response.json();$('vault-list').replaceChildren();if(!secrets.length){$('vault-list').textContent='No saved provider keys.';return}for(const secret of secrets){const row=document.createElement('div');row.className='task-row';const label=document.createElement('b');label.textContent=secret.provider+' · '+secret.label;const date=document.createElement('small');date.textContent='Encrypted credential saved';const remove=document.createElement('button');remove.className='small-action';remove.textContent='Delete key';remove.addEventListener('click',async()=>{const r=await fetch('/v1/vault/secrets/'+secret.id,{method:'DELETE',headers:{Authorization:'Bearer '+token}});if(r.ok)loadVault()});row.append(label,date,remove);$('vault-list').append(row)}}catch{$('vault-list').textContent='Could not load vault.'}}
 $('vault-form').addEventListener('submit',async e=>{e.preventDefault();const button=$('vault-save');button.disabled=true;$('vault-message').textContent='Encrypting on server…';try{const response=await fetch('/v1/vault/secrets',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({provider:$('vault-provider').value,label:'default',value:$('vault-key').value})});const data=await response.json();if(!response.ok)throw Error(data.detail||'Could not save key');$('vault-key').value='';$('vault-message').textContent='Key encrypted and saved. The secret will not be shown again.';await loadVault()}catch(err){$('vault-message').textContent=err.message}finally{button.disabled=false}});
 checkApi();
@@ -56,7 +56,7 @@ async function loadWorkspace(){if(!token)return;try{const prefs=(await api('/v1/
 $('refresh-workspace').addEventListener('click',loadWorkspace);
 $('preferences-form').addEventListener('submit',async e=>{e.preventDefault();try{await api('/v1/preferences',{method:'PUT',body:JSON.stringify({values:{language:$('pref-language').value,theme:$('pref-theme').value,default_agent:$('pref-agent').value}})});$('workspace-message').textContent='Settings saved.';loadWorkspace()}catch(err){$('workspace-message').textContent=err.message}});
 $('read-all-notifications').addEventListener('click',async()=>{await api('/v1/notifications/read-all',{method:'POST',body:'{}'});loadWorkspace()});
-$('export-data').addEventListener('click',async()=>{try{const data=await api('/v1/data/export');const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='nova-export.json';a.click();URL.revokeObjectURL(a.href);$('workspace-message').textContent='Export downloaded. It contains no passwords or vault keys.'}catch(err){$('workspace-message').textContent=err.message}});
+$('export-data').addEventListener('click',async()=>{try{const data=await api('/v1/data/export');const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='vax-export.json';a.click();URL.revokeObjectURL(a.href);$('workspace-message').textContent='Export downloaded. It contains no passwords or vault keys.'}catch(err){$('workspace-message').textContent=err.message}});
 $('import-form').addEventListener('submit',async e=>{e.preventDefault();try{const payload=JSON.parse($('import-json').value);const r=await api('/v1/data/import',{method:'POST',body:JSON.stringify(payload)});$('workspace-message').textContent='Imported '+r.memories_added+' memories, skipped '+r.memories_skipped+'.';loadWorkspace();loadMemory()}catch(err){$('workspace-message').textContent=err.message}});
 
 
@@ -100,7 +100,7 @@ $('import-form').addEventListener('submit',async e=>{e.preventDefault();try{cons
   // Like the original api(), but the thrown error carries the HTTP
   // status so callers can tell "endpoint not there yet" (404/405/501)
   // apart from a real failure.
-  async function novaApi(path, options = {}) {
+  async function vaxApi(path, options = {}) {
     const response = await fetch(path, {
       ...options,
       headers: {
@@ -172,23 +172,23 @@ $('import-form').addEventListener('submit',async e=>{e.preventDefault();try{cons
   // schema per tool, those win over this table.
   const TOOL_EXAMPLES = {
     calc: { expression: '2 + 3 * 4' },
-    text_stats: { text: 'NOVA counts words, characters and lines.' },
+    text_stats: { text: 'VAX counts words, characters and lines.' },
     json_validate: { json: '{"ok": true, "items": [1, 2, 3]}' },
-    sha256: { text: 'nova' },
+    sha256: { text: 'vax' },
     utc_now: {},
-    echo: { text: 'Hello from NOVA' },
-    slugify: { text: 'Hello NOVA Executor!' },
-    word_frequency: { text: 'nova nova executor brain nova' },
+    echo: { text: 'Hello from VAX' },
+    slugify: { text: 'Hello VAX!' },
+    word_frequency: { text: 'vax vax brain vax' },
     extract_links: { text: 'See https://example.com or mail team@example.com' },
-    base64_encode: { text: 'nova' },
+    base64_encode: { text: 'vax' },
     base64_decode: { base64: 'bm92YQ==' },
-    url_encode: { text: 'hello nova executor' },
-    url_decode: { text: 'hello%20nova%20executor' },
+    url_encode: { text: 'hello vax' },
+    url_decode: { text: 'hello%20vax%20executor' },
     temperature_convert: { value: 25, from: 'c' },
     length_convert: { value: 10, from: 'km', to: 'mi' },
     date_add: { date: '2026-12-16', days: 7 },
     days_between: { start: '2026-12-16', end: '2027-01-01' },
-    csv_to_json: { csv: 'name,role\nNOVA,brain\nAtlas,executor' },
+    csv_to_json: { csv: 'name,role\nVAX,brain\nAtlas,executor' },
     json_format: { json: '{"b":2,"a":1}' },
     uuid_generate: {},
     password_strength: { password: 'example-password-123' },
@@ -374,7 +374,7 @@ $('import-form').addEventListener('submit',async e=>{e.preventDefault();try{cons
     if (!token) return;
     setStatus('tool-filter-status', 'Loading tools…');
     try {
-      const data = await novaApi('/v1/tools');
+      const data = await vaxApi('/v1/tools');
       allTools = listFrom(data, ['tools', 'items', 'results']);
       populateToolCategories();
       renderTools();
@@ -429,7 +429,7 @@ $('import-form').addEventListener('submit',async e=>{e.preventDefault();try{cons
     ].join('\n'),
     words: [
       '# Count how often each word appears',
-      "text = 'nova brain nova executor nova'",
+      "text = 'vax brain vax vax'",
       'counts = {}',
       'for word in text.split():',
       '    if word in counts:',
@@ -494,7 +494,7 @@ $('import-form').addEventListener('submit',async e=>{e.preventDefault();try{cons
     setStatus('sandbox-status', 'Running in the restricted sandbox…');
     const started = performance.now();
     try {
-      const data = await novaApi('/v1/sandbox/run', {
+      const data = await vaxApi('/v1/sandbox/run', {
         method: 'POST',
         body: JSON.stringify({ code }),
       });
@@ -611,7 +611,7 @@ $('import-form').addEventListener('submit',async e=>{e.preventDefault();try{cons
       if (withRelated && memory.id) {
         const related = make('button', 'small-action', 'Related memories');
         related.type = 'button';
-        related.addEventListener('click', () => window.NovaWorkspace.loadRelatedMemories(memory));
+        related.addEventListener('click', () => window.VaxWorkspace.loadRelatedMemories(memory));
         card.append(related);
       }
       container.append(card);
@@ -643,7 +643,7 @@ $('import-form').addEventListener('submit',async e=>{e.preventDefault();try{cons
       (items.length
         ? 'You have ' + items.length + ' saved ' + (items.length === 1 ? 'memory' : 'memories') +
           (topTags.length ? '. Most used tags: ' + topTags.join(', ') + '.' : '.')
-        : 'No memories yet. Save your first one below and NOVA will summarise it here.');
+        : 'No memories yet. Save your first one below and VAX will summarise it here.');
     stats.replaceChildren(
       summaryStat('memories', items.length),
       summaryStat('pinned', pinned),
@@ -686,7 +686,7 @@ $('import-form').addEventListener('submit',async e=>{e.preventDefault();try{cons
       return;
     }
     try {
-      const data = await novaApi('/v1/memory/summary');
+      const data = await vaxApi('/v1/memory/summary');
       if (!renderServerSummary(data, items)) renderLocalSummary(items);
     } catch (error) {
       if (isUnavailable(error)) memorySummaryUnavailable = true;
@@ -699,7 +699,7 @@ $('import-form').addEventListener('submit',async e=>{e.preventDefault();try{cons
   async function loadMemoryEnhanced(forceSummary) {
     if (!token) return;
     try {
-      const data = await novaApi('/v1/memory');
+      const data = await vaxApi('/v1/memory');
       allMemories = listFrom(data, ['memories', 'items', 'results']);
       const searchBox = $('memory-search');
       if (searchBox) searchBox.value = '';
@@ -730,7 +730,7 @@ $('import-form').addEventListener('submit',async e=>{e.preventDefault();try{cons
     }
     setStatus('memory-search-status', 'Searching memory for "' + trimmed + '"…');
     try {
-      const data = await novaApi('/v1/memory/search?q=' + encodeURIComponent(trimmed));
+      const data = await vaxApi('/v1/memory/search?q=' + encodeURIComponent(trimmed));
       const items = listFrom(data, ['memories', 'results', 'items', 'related']);
       renderMemoryCards(items, $('memory-list'),
         'No memories match "' + trimmed + '".', true);
@@ -743,7 +743,7 @@ $('import-form').addEventListener('submit',async e=>{e.preventDefault();try{cons
       // list endpoint already accepts ?q=, and after that we can
       // still filter what is already loaded. Say which path was used.
       try {
-        const data = await novaApi('/v1/memory?q=' + encodeURIComponent(trimmed));
+        const data = await vaxApi('/v1/memory?q=' + encodeURIComponent(trimmed));
         const items = listFrom(data, ['memories', 'items', 'results']);
         renderMemoryCards(items, $('memory-list'),
           'No memories match "' + trimmed + '".', true);
@@ -766,8 +766,8 @@ $('import-form').addEventListener('submit',async e=>{e.preventDefault();try{cons
   // service-worker.js (loaded right after this file in the page, and
   // skipped in the service-worker scope). It installs itself through
   // this explicit surface instead of sharing closure variables.
-  window.NovaWorkspace = {
-    showToast, hideToast, novaApi, isUnavailable, listFrom, make, badge,
+  window.VaxWorkspace = {
+    showToast, hideToast, vaxApi, isUnavailable, listFrom, make, badge,
     formatDate, setStatus, initToolControls, initSandbox,
     loadToolsEnhanced, loadMemoryEnhanced, searchMemories, renderMemoryCards,
     getAllMemories: () => allMemories,

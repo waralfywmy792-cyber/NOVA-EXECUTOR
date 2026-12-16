@@ -1,20 +1,20 @@
-# NOVA EXECUTOR
+# VAX
 
-NOVA EXECUTOR is an in-development, human-controlled AI task platform. It is not yet a production autonomous agent and must not be used to perform sensitive external actions.
+VAX is an in-development, human-controlled AI task platform. It is not yet a production autonomous agent and must not be used to perform sensitive external actions.
 
 ## Implemented
-- FastAPI backend and responsive web workspace with account sign-in/registration, AI conversation, task history, approvals, agent directory, and NOVA VAULT controls.
+- FastAPI backend and responsive web workspace with account sign-in/registration, AI conversation, task history, approvals, agent directory, and VAX VAULT controls.
 - Installable progressive web app shell for Android and desktop browsers.
 - OpenAI-compatible server-side AI gateway for chat and task analysis.
 - SQLite development persistence and PostgreSQL support through SQLAlchemy + psycopg.
 - Account registration/login, scrypt password hashes, signed expiring bearer tokens, and per-user access isolation.
 - Persistent per-user tasks, approvals, audit events, and chat conversation history.
 - Database-backed worker queue with atomic task claiming, stale-job recovery, and a separate worker process.
-- Three-stage model-backed NOVA analysis pipeline (BRAIN, selected specialist, SHADOW) with persisted results.
-- Per-user encrypted provider-key storage through NOVA VAULT. Secret values are never returned by API responses.
+- Three-stage model-backed VAX analysis pipeline (BRAIN, selected specialist, SHADOW) with persisted results.
+- Per-user encrypted provider-key storage through VAX VAULT. Secret values are never returned by API responses.
 - Docker images for web/API and worker, Railway configuration, and GitHub Actions tests.
 - Login throttling, logout-all, session/device management, password reset and email verification (delivery needs a configured email provider).
-- NOVA VAULT rotation and revocation; revoked keys stop being used immediately.
+- VAX VAULT rotation and revocation; revoked keys stop being used immediately.
 - Tool Registry with per-tool permissions/risk; high-risk tools need human approval and run exactly once.
 - Isolated sandbox for safe Python snippets, long-term per-user memory, and multi-agent dispatch with step tracking.
 - Read-only browser agent: approved, allowlisted HTTPS pages only, returning title, description, headings, text, images, metadata and deduplicated internal/external links. See docs/API.md.
@@ -26,12 +26,12 @@ Requires Python 3.11+.
 2. Generate secrets:
    - Auth secret: python -c "import secrets; print(secrets.token_urlsafe(48))"
    - Fernet key: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-3. Set NOVA_AUTH_SECRET and NOVA_VAULT_ENCRYPTION_KEY in the server environment.
-4. For local development, use NOVA_DATABASE_URL=sqlite:///./nova.db. For production, use a managed PostgreSQL URL and backups.
+3. Set VAX_AUTH_SECRET and VAX_VAULT_ENCRYPTION_KEY in the server environment.
+4. For local development, use VAX_DATABASE_URL=sqlite:///./vax.db. For production, use a managed PostgreSQL URL and backups.
 5. Install: pip install -e ".[dev]"
-6. Set NOVA_AI_PROVIDER=openai and configure either NOVA_AI_API_KEY on the server or save a per-user provider key through /v1/vault/secrets.
-7. Start the API: uvicorn nova_api.main:app --host 0.0.0.0 --port 8000
-8. Start the worker in a second process: python -m nova_api.worker
+6. Set VAX_AI_PROVIDER=openai and configure either VAX_AI_API_KEY on the server or save a per-user provider key through /v1/vault/secrets.
+7. Start the API: uvicorn vax_api.main:app --host 0.0.0.0 --port 8000
+8. Start the worker in a second process: python -m vax_api.worker
 9. Open / for the workspace, /docs for API documentation, and /ready for database readiness.
 
 ## API quick start
@@ -43,13 +43,13 @@ Requires Python 3.11+.
 - GET /v1/conversations lists saved chats; GET /v1/conversations/{id}/messages reads one; DELETE removes one.
 - POST /v1/vault/secrets stores an encrypted provider key; GET lists metadata only; DELETE removes it.
 - Full endpoint reference: docs/API.md (also /docs in the running app).
-- Browser agent: set NOVA_INTEGRATION_ALLOWED_HOSTS, then POST /v1/browser/fetch creates an approval; approve and execute once.
+- Browser agent: set VAX_INTEGRATION_ALLOWED_HOSTS, then POST /v1/browser/fetch creates an approval; approve and execute once.
 
 ## Deployment notes
-Deploy the web/API service with railway.json and Dockerfile. Create a second Railway service from the same repository/branch and select railway.worker.json (Dockerfile.worker). Both services must share the same NOVA_DATABASE_URL and private secrets. Keep a persistent volume if using SQLite; PostgreSQL is recommended for multiple services.
+Deploy the web/API service with railway.json and Dockerfile. Create a second Railway service from the same repository/branch and select railway.worker.json (Dockerfile.worker). Both services must share the same VAX_DATABASE_URL and private secrets. Keep a persistent volume if using SQLite; PostgreSQL is recommended for multiple services.
 
 ## Security and remaining work
-Registration is currently open. Before public launch, add email verification, registration throttling, login rate limits, password reset, token revocation, stronger session controls, CSRF protections for browser sessions, and abuse monitoring. Store NOVA_AUTH_SECRET, NOVA_AI_API_KEY, database credentials, and NOVA_VAULT_ENCRYPTION_KEY only in the server's private environment. Back up PostgreSQL and use persistent storage if running SQLite.
+Registration is currently open. Before public launch, add email verification, registration throttling, login rate limits, password reset, token revocation, stronger session controls, CSRF protections for browser sessions, and abuse monitoring. Store VAX_AUTH_SECRET, VAX_AI_API_KEY, database credentials, and VAX_VAULT_ENCRYPTION_KEY only in the server's private environment. Back up PostgreSQL and use persistent storage if running SQLite.
 
 The worker pipeline is model-backed but has no external tools, autonomous browser, isolated command executor, payment/messaging integrations, or native Android/iOS application. Approval records are consent records only and do not authorize any actual operation by a worker. The initial text classifier is not a security boundary. Do not expose this service publicly with sensitive privileges until the remaining controls and a security review are complete.
 
@@ -61,12 +61,12 @@ fetched without a human approval, and an approved fetch runs exactly once.
 ```bash
 # Exact hosts and/or subdomain wildcards, comma separated. A wildcard
 # covers subdomains at any depth, never the apex itself.
-NOVA_INTEGRATION_ALLOWED_HOSTS=example.com,*.docs.example.org
-NOVA_INTEGRATION_TIMEOUT_SECONDS=10
-NOVA_INTEGRATION_MAX_RESPONSE_BYTES=262144
+VAX_INTEGRATION_ALLOWED_HOSTS=example.com,*.docs.example.org
+VAX_INTEGRATION_TIMEOUT_SECONDS=10
+VAX_INTEGRATION_MAX_RESPONSE_BYTES=262144
 ```
 
-Rules enforced on every outbound request (`nova_api/services/integrations.py`):
+Rules enforced on every outbound request (`vax_api/services/integrations.py`):
 
 - HTTPS only, port 443 only, no embedded credentials, no redirects followed.
 - The host must be allowlisted and resolve **only** to public addresses.
@@ -123,12 +123,12 @@ would restart healthy processes instead of just pausing traffic.
 
 | Symptom | Likely cause | Check |
 |---|---|---|
-| Browser panel says reading is switched off | Empty allowlist | Set `NOVA_INTEGRATION_ALLOWED_HOSTS`, restart, `GET /v1/browser/policy` |
+| Browser panel says reading is switched off | Empty allowlist | Set `VAX_INTEGRATION_ALLOWED_HOSTS`, restart, `GET /v1/browser/policy` |
 | `host is not allowlisted` | Host (or its apex) not listed | Wildcards never cover the apex; list it explicitly |
 | `host resolves to a non-public address` | DNS returns private/CGNAT/metadata address | Fix the host's DNS; this refusal is intentional |
 | `redirects are not followed` | Page answers 3xx | Allowlist and request the final HTTPS URL directly |
-| `response exceeds size limit` | Page larger than the cap | Raise `NOVA_INTEGRATION_MAX_RESPONSE_BYTES` deliberately |
-| `/ready` returns 503 | Database unreachable | `database_latency_ms`, `NOVA_DATABASE_URL`, provider status |
+| `response exceeds size limit` | Page larger than the cap | Raise `VAX_INTEGRATION_MAX_RESPONSE_BYTES` deliberately |
+| `/ready` returns 503 | Database unreachable | `database_latency_ms`, `VAX_DATABASE_URL`, provider status |
 | `/ready` lists `degraded` items | Optional config missing | Set the named provider/key; API still serves other features |
 | Tool run returns 403 | High-risk tool | Approve it in Approvals, then execute exactly once |
 | Sandbox refuses code | Import/file/network attempt or limits | `POST /v1/sandbox/check` explains before running |

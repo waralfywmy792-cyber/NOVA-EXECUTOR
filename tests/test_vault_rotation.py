@@ -4,9 +4,9 @@ from uuid import uuid4
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 
-from nova_api.config import settings
-from nova_api.db import initialize_database
-from nova_api.main import app
+from vax_api.config import settings
+from vax_api.db import initialize_database
+from vax_api.main import app
 
 settings.auth_secret = "test-only-secret-that-is-long-enough-123456"
 settings.vault_encryption_key = Fernet.generate_key().decode()
@@ -17,7 +17,7 @@ client = TestClient(app)
 def _headers():
     response = client.post("/v1/auth/register", json={
         "email": f"{uuid4().hex}@example.com",
-        "password": "NOVA-test-password-2026!",
+        "password": "VAX-test-password-2026!",
     })
     assert response.status_code == 201
     return {"Authorization": "Bearer " + response.json()["access_token"]}
@@ -75,9 +75,9 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from nova_api.db import SessionLocal
-from nova_api.models import VaultSecret
-from nova_api.services.vault import (
+from vax_api.db import SessionLocal
+from vax_api.models import VaultSecret
+from vax_api.services.vault import (
     assess_secret_value,
     secret_age_info,
     vault_health,
@@ -209,8 +209,8 @@ def test_age_info_and_health_helpers_are_pure_metadata():
 
 import pytest
 
-import nova_api.routes.vault as vault_routes
-from nova_api.services.vault import (
+import vax_api.routes.vault as vault_routes
+from vax_api.services.vault import (
     decrypt_secret,
     encrypt_secret,
     normalize_secret_label,

@@ -1,5 +1,5 @@
-from nova_api.agents.planner import plan
-from nova_api.services.approval import RiskLevel, assess_instruction
+from vax_api.agents.planner import plan
+from vax_api.services.approval import RiskLevel, assess_instruction
 
 def test_code_request_routes_to_coder_and_tester():
     result = plan("Fix this Python bug")
@@ -23,15 +23,15 @@ def test_normal_question_is_low_risk():
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
-from nova_api.agents.definitions import (
+from vax_api.agents.definitions import (
     AgentDefinition, agent_retry_budget, catalogue, catalogue_summary,
     find_agents, shared_capabilities, validate_catalogue,
 )
-from nova_api.agents.planner import (
+from vax_api.agents.planner import (
     explain_plan, plan_fingerprint, plan_metrics, ready_step_indices,
     validate_plan,
 )
-from nova_api.services.approval import (
+from vax_api.services.approval import (
     approval_seconds_left, assess_instruction_detailed, can_decide,
     can_execute, expiry_state, summarize_approvals,
 )
@@ -150,13 +150,13 @@ def test_validate_plan_catches_roster_approval_and_risk_lies():
 # Capability policies, ranking and team selection (definitions)
 # ---------------------------------------------------------------------------
 
-from nova_api.agents.definitions import (
+from vax_api.agents.definitions import (
     agent_match, agent_policy, best_agent, capability_coverage,
     capability_policy, fallback_agents, missing_capabilities,
     normalize_capabilities, parallel_compatibility, rank_agents,
     select_team, team_policy,
 )
-from nova_api.agents.planner import (
+from vax_api.agents.planner import (
     blocked_step_indices, compare_plans, dependency_layers,
     dependency_report, schedule_estimate, step_dependents,
     transitive_dependents,
@@ -178,7 +178,7 @@ def test_capability_policy_gates_sensitive_capabilities():
 
 
 def test_agent_policy_raises_risk_from_capabilities():
-    from nova_api.agents.definitions import get_agent
+    from vax_api.agents.definitions import get_agent
     coder = agent_policy(get_agent("coder"))
     assert coder["risk_level"] == "medium"
     assert coder["requires_approval"] is False
@@ -210,7 +210,7 @@ def test_rank_agents_prefers_safer_full_coverage():
 
 
 def test_agent_match_and_missing_capabilities():
-    from nova_api.agents.definitions import get_agent
+    from vax_api.agents.definitions import get_agent
     match = agent_match(get_agent("tester"),
                         ["test_running", "code_writing"],
                         preferred=["verification"])
@@ -333,12 +333,12 @@ def test_compare_plans_diff():
 # Capability groups, handoffs, workload, catalogue health, checklist
 # ---------------------------------------------------------------------------
 
-from nova_api.agents.definitions import (
+from vax_api.agents.definitions import (
     capability_group, capability_redundancy, catalogue_health,
     grouped_capabilities, handoff_chain, handoff_graph, handoffs_from,
     handoffs_to, workload_estimate,
 )
-from nova_api.agents.planner import acceptance_checklist
+from vax_api.agents.planner import acceptance_checklist
 
 
 def test_capability_groups_cover_catalogue():
@@ -425,7 +425,7 @@ def test_acceptance_checklist_tracks_completion():
 
 from fastapi.testclient import TestClient
 
-from nova_api.main import app as _app
+from vax_api.main import app as _app
 
 _plan_client = TestClient(_app)
 

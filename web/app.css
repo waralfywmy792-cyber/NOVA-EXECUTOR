@@ -796,5 +796,5 @@ kbd {
 }
 
 
-/* VORX logo + backdrop */
+/* VAX logo + backdrop */
 body{background:radial-gradient(1000px 560px at 85% -10%,rgba(225,29,46,.28),transparent 60%),radial-gradient(800px 500px at 0% 110%,rgba(139,92,246,.22),transparent 60%),linear-gradient(160deg,#12060a,#090711 55%,#0d0716);background-attachment:fixed}.brand-logo{width:44px;height:44px;border-radius:12px;box-shadow:0 0 24px rgba(225,29,46,.55)}.hero-logo{width:min(220px,60vw);border-radius:28px;box-shadow:0 24px 70px rgba(225,29,46,.45)}

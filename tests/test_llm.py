@@ -1,7 +1,7 @@
 import pytest
 
-from nova_api.config import settings
-from nova_api.services.llm import (
+from vax_api.config import settings
+from vax_api.services.llm import (
     AIProviderError,
     AIProviderNotConfigured,
     _extract_reply,
@@ -10,7 +10,7 @@ from nova_api.services.llm import (
 
 
 def test_extract_reply_from_openai_response():
-    assert _extract_reply({"choices": [{"message": {"content": "Hello NOVA"}}]}) == "Hello NOVA"
+    assert _extract_reply({"choices": [{"message": {"content": "Hello VAX"}}]}) == "Hello VAX"
 
 def test_extract_reply_rejects_malformed_payload():
     with pytest.raises(AIProviderError):
@@ -29,7 +29,7 @@ async def test_provider_gateway_sends_server_key_and_returns_text(monkeypatch):
     class StubResponse:
         def raise_for_status(self): pass
         def json(self):
-            return {"choices":[{"message":{"content":"NOVA is ready"}}]}
+            return {"choices":[{"message":{"content":"VAX is ready"}}]}
     class StubClient:
         def __init__(self, *args, **kwargs): pass
         async def __aenter__(self): return self
@@ -40,9 +40,9 @@ async def test_provider_gateway_sends_server_key_and_returns_text(monkeypatch):
     monkeypatch.setattr(settings, "ai_provider", "openai")
     monkeypatch.setattr(settings, "ai_api_key", "test-server-side-key")
     monkeypatch.setattr(settings, "ai_base_url", "https://provider.example/v1")
-    monkeypatch.setattr("nova_api.services.llm.httpx.AsyncClient", StubClient)
+    monkeypatch.setattr("vax_api.services.llm.httpx.AsyncClient", StubClient)
     reply = await generate_reply([{"role":"user","content":"Hello"}])
-    assert reply == "NOVA is ready"
+    assert reply == "VAX is ready"
     assert captured["url"] == "https://provider.example/v1/chat/completions"
     assert captured["headers"]["Authorization"] == "Bearer test-server-side-key"
     assert captured["body"]["messages"][0]["role"] == "system"
@@ -50,7 +50,7 @@ async def test_provider_gateway_sends_server_key_and_returns_text(monkeypatch):
 # Provider response shapes + error taxonomy (all mocked, no network)
 import httpx
 
-from nova_api.services.llm import (
+from vax_api.services.llm import (
     AIProviderAuthError,
     AIProviderBadRequestError,
     AIProviderRateLimitError,
@@ -182,7 +182,7 @@ def _install_stub_client(monkeypatch, behaviour):
     monkeypatch.setattr(settings, "ai_api_key", "test-key")
     monkeypatch.setattr(settings, "ai_base_url",
                         "https://provider.example/v1")
-    monkeypatch.setattr("nova_api.services.llm.httpx.AsyncClient", StubClient)
+    monkeypatch.setattr("vax_api.services.llm.httpx.AsyncClient", StubClient)
 
 def _http_error(status_code, headers=None):
     request = httpx.Request("POST", "https://provider.example/v1")
@@ -354,7 +354,7 @@ def test_derive_conversation_title_long_secret_and_fallback():
         derive_conversation_title("x", max_length=5)
 
 def test_derive_title_from_messages_prefers_first_user():
-    messages = [{"role": "assistant", "content": "أهلا بيك في NOVA"},
+    messages = [{"role": "assistant", "content": "أهلا بيك في VAX"},
                 {"role": "user", "content": "عايز أبني مشروع كبير على مراحل"}]
     assert derive_title_from_messages(messages) == \
         "عايز أبني مشروع كبير على مراحل"
@@ -439,13 +439,13 @@ def test_build_context_single_message_window_and_validation():
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 
-from nova_api.services.llm import (
+from vax_api.services.llm import (
     _extract_keywords,
     estimate_message_tokens,
     estimate_messages_tokens,
 )
-from nova_api.services.policy import ToolError
-from nova_api.services.tools import run_tool
+from vax_api.services.policy import ToolError
+from vax_api.services.tools import run_tool
 
 
 def test_extract_keywords_ranks_and_normalises_arabic():
@@ -473,9 +473,9 @@ def test_extract_keywords_phrases_limit_and_min_length():
 @pytest.mark.parametrize("args", [
     {"text": "the and of in on"},
     {"text": "123 456"},
-    {"text": "nova", "limit": 0},
-    {"text": "nova", "limit": 51},
-    {"text": "nova", "min_length": 1},
+    {"text": "vax", "limit": 0},
+    {"text": "vax", "limit": 51},
+    {"text": "vax", "min_length": 1},
     {"text": ""},
     {},
 ])
@@ -484,7 +484,7 @@ def test_extract_keywords_rejects_unusable_input(args):
         _extract_keywords(args)
 def test_extract_keywords_through_registry_has_permission():
     outcome = run_tool("extract_keywords",
-                       {"text": "nova executor nova executor tools"})
+                       {"text": "vax vax tools"})
     assert outcome["permission"] == "tools.text"
     assert outcome["output"]["keywords"][0]["count"] == 2
 
@@ -591,9 +591,9 @@ def test_redact_sensitive_jwt_and_plain_text():
     assert redact_sensitive(None) == ""
 
 def test_estimate_tokens_message_overhead():
-    message = {"role": "user", "content": "hello nova"}
+    message = {"role": "user", "content": "hello vax"}
     assert estimate_message_tokens(message) == \
-        4 + estimate_tokens("hello nova")
+        4 + estimate_tokens("hello vax")
     assert estimate_messages_tokens([message, message]) == \
         2 * estimate_message_tokens(message)
     arabic = estimate_tokens("مرحبا بالعالم")

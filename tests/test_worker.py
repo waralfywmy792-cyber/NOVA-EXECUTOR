@@ -4,11 +4,11 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from nova_api.config import settings
-from nova_api.db import SessionLocal, initialize_database
-from nova_api.main import app
-from nova_api.models import Task
-from nova_api.worker import process_next_task, recover_stale_tasks
+from vax_api.config import settings
+from vax_api.db import SessionLocal, initialize_database
+from vax_api.main import app
+from vax_api.models import Task
+from vax_api.worker import process_next_task, recover_stale_tasks
 
 settings.auth_secret = "worker-test-secret-with-at-least-32-characters"
 initialize_database()
@@ -16,7 +16,7 @@ client = TestClient(app)
 
 def signed_in():
     response = client.post("/v1/auth/register", json={
-        "email":f"{uuid4().hex}@example.com","password":"NOVA-worker-test-password!"
+        "email":f"{uuid4().hex}@example.com","password":"VAX-worker-test-password!"
     })
     return {"Authorization":"Bearer "+response.json()["access_token"]}
 
@@ -29,7 +29,7 @@ async def test_worker_claims_and_completes_scheduled_task(monkeypatch):
         return {"pipeline":"worker-test","agents":[
             {"key":"brain","output":"plan"},{"key":"analyst","output":"analysis"},
             {"key":"shadow","output":"review"}],"external_actions_executed":False}
-    monkeypatch.setattr("nova_api.worker.run_agent_pipeline", stub_pipeline)
+    monkeypatch.setattr("vax_api.worker.run_agent_pipeline", stub_pipeline)
     headers = signed_in()
     task = client.post("/v1/tasks",headers=headers,json={"instruction":"Analyze public information"}).json()
     queued = client.post(f"/v1/tasks/{task['id']}/run",headers=headers)
@@ -49,7 +49,7 @@ def test_worker_recovers_stale_running_tasks():
     headers = signed_in()
     user_id = client.get("/v1/auth/me", headers=headers).json()["id"] if False else None
     registration = client.post("/v1/auth/register", json={
-        "email":f"{uuid4().hex}@example.com","password":"NOVA-worker-test-password!"
+        "email":f"{uuid4().hex}@example.com","password":"VAX-worker-test-password!"
     })
     user_id = registration.json()["user_id"]
     stale_time = datetime.now(timezone.utc) - timedelta(minutes=settings.worker_stale_minutes + 2)
@@ -87,9 +87,9 @@ def test_user_cannot_cancel_another_users_task():
 
 from types import SimpleNamespace
 
-from nova_api.models import Approval
-from nova_api.services.llm import AIProviderError, AIProviderNotConfigured
-from nova_api.worker import (
+from vax_api.models import Approval
+from vax_api.services.llm import AIProviderError, AIProviderNotConfigured
+from vax_api.worker import (
     classify_failure,
     effective_priority,
     queue_snapshot,
@@ -118,7 +118,7 @@ def test_retry_policy_backoff_jitter_and_classification():
     generic = classify_failure(AIProviderError("boom"))
     assert generic["kind"] == "provider_error"
     assert generic["retryable"] is False
-    from nova_api.services.llm import AIProviderRateLimitError
+    from vax_api.services.llm import AIProviderRateLimitError
     limited = classify_failure(
         AIProviderRateLimitError("slow down", retry_after=120))
     assert limited["retryable"] is True
@@ -279,8 +279,8 @@ def test_approvals_filters_summary_expiry_and_audit_summary():
 
 
 def test_retry_after_is_a_floor_for_backoff():
-    from nova_api.services.llm import AIProviderRateLimitError
-    from nova_api.worker import retry_delay_for_failure
+    from vax_api.services.llm import AIProviderRateLimitError
+    from vax_api.worker import retry_delay_for_failure
 
     error = AIProviderRateLimitError("slow down", retry_after=120)
     assert retry_delay_for_failure(1, error, "task-9") >= 120
@@ -290,7 +290,7 @@ def test_retry_after_is_a_floor_for_backoff():
 
 
 def test_worker_health_preview_and_failure_summary():
-    from nova_api.worker import (
+    from vax_api.worker import (
         failure_summary,
         preview_claim_order,
         worker_health,
@@ -314,7 +314,7 @@ def test_worker_health_preview_and_failure_summary():
 def test_recover_stale_dry_run_changes_nothing():
     registration = client.post("/v1/auth/register", json={
         "email": f"{uuid4().hex}@example.com",
-        "password": "NOVA-worker-test-password!"})
+        "password": "VAX-worker-test-password!"})
     user_id = registration.json()["user_id"]
     stale_time = datetime.now(timezone.utc) - timedelta(
         minutes=settings.worker_stale_minutes + 5)
@@ -344,8 +344,8 @@ async def test_worker_notifies_owner_and_batch_processes(monkeypatch):
         return {"pipeline": "batch-test",
                 "agents": [{"key": "brain", "output": "ok"}],
                 "external_actions_executed": False}
-    monkeypatch.setattr("nova_api.worker.run_agent_pipeline", stub_pipeline)
-    from nova_api.worker import drain_queue
+    monkeypatch.setattr("vax_api.worker.run_agent_pipeline", stub_pipeline)
+    from vax_api.worker import drain_queue
 
     headers = signed_in()
     task = _create_task(headers, "Analyze a public document for batch")
@@ -367,11 +367,11 @@ async def test_worker_notifies_owner_and_batch_processes(monkeypatch):
 async def test_non_retryable_provider_error_fails_without_retry(monkeypatch):
     monkeypatch.setattr(settings, "ai_provider", "openai")
     monkeypatch.setattr(settings, "ai_api_key", "test-server-key-for-worker")
-    from nova_api.services.llm import AIProviderAuthError
+    from vax_api.services.llm import AIProviderAuthError
 
     async def failing_pipeline(instruction, api_key=None):
         raise AIProviderAuthError("bad key")
-    monkeypatch.setattr("nova_api.worker.run_agent_pipeline",
+    monkeypatch.setattr("vax_api.worker.run_agent_pipeline",
                         failing_pipeline)
     headers = signed_in()
     task = _create_task(headers, "Analyze a public document for auth fail")
@@ -394,7 +394,7 @@ async def test_non_retryable_provider_error_fails_without_retry(monkeypatch):
 def test_worker_retry_plan_queue_age_stuck_and_capacity():
     from types import SimpleNamespace
 
-    from nova_api.worker import (
+    from vax_api.worker import (
         queue_age_report,
         retry_plan_for_task,
         stuck_task_report,
@@ -450,7 +450,7 @@ def test_task_schema_transitions_search_and_labels():
     import pytest
     from pydantic import ValidationError
 
-    from nova_api.schemas.tasks import (
+    from vax_api.schemas.tasks import (
         TaskSearchQuery,
         allowed_transitions,
         progress_label,
@@ -473,8 +473,8 @@ def test_task_schema_transitions_search_and_labels():
     assert task_age_bucket("junk") == "unknown"
     assert task_event_label("task.note", arabic=True)
     query = TaskSearchQuery(status="queued", risk="HIGH",
-                            search="  nova  ", limit=10)
-    assert query.risk == "high" and query.search == "nova"
+                            search="  vax  ", limit=10)
+    assert query.risk == "high" and query.search == "vax"
     assert query.active_filters() == ["status", "risk", "search"]
     with pytest.raises(ValidationError):
         TaskSearchQuery(risk="extreme")

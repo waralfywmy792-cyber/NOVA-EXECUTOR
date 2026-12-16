@@ -1,5 +1,5 @@
 import pytest
-from nova_api.agents import runtime
+from vax_api.agents import runtime
 
 @pytest.mark.asyncio
 async def test_pipeline_runs_brain_specialist_and_shadow(monkeypatch):
@@ -15,8 +15,8 @@ async def test_pipeline_runs_brain_specialist_and_shadow(monkeypatch):
     assert all(call["messages"] for call in calls)
     assert "private-key" not in str(result)
 
-from nova_api.agents.definitions import catalogue_summary, validate_catalogue
-from nova_api.agents.planner import plan, validate_plan
+from vax_api.agents.definitions import catalogue_summary, validate_catalogue
+from vax_api.agents.planner import plan, validate_plan
 
 
 @pytest.mark.asyncio
@@ -57,7 +57,7 @@ def test_runtime_plan_and_catalogue_are_structurally_valid():
 
 import asyncio
 
-from nova_api.agents.planner import plan as build_plan
+from vax_api.agents.planner import plan as build_plan
 
 _GOOD = ("- Finding one, because the evidence from the source supports it.\n"
          "- Finding two with an explicit assumption and a stated risk.\n"
@@ -122,7 +122,7 @@ async def test_pipeline_multi_specialist_and_evaluation(monkeypatch):
     assert [a["key"] for a in result["agents"]] == [
         "brain", "research", "analyst", "shadow"]
     assert result["specialists"] == ["research", "analyst"]
-    assert result["pipeline"] == "nova-multi-stage-v1"
+    assert result["pipeline"] == "vax-multi-stage-v1"
     assert result["plan"]["intents"] == ["research", "code"]
     assert result["evaluation"]["verdict"] in {"pass", "review"}
     assert result["evaluation"]["average_score"] > 50
@@ -207,17 +207,17 @@ def test_summarize_stages_weakest_and_verdict():
 # Agent registry synced with the catalogue
 # ---------------------------------------------------------------------------
 
-from nova_api.agents.registry import Agent, AgentRegistry, registry
+from vax_api.agents.registry import Agent, AgentRegistry, registry
 
 
 def test_registry_synced_with_catalogue():
     assert len(registry) == 10
     assert registry.missing_from_definitions() == []
-    brain = registry.get("NOVA_BRAIN")
+    brain = registry.get("VAX_BRAIN")
     assert brain.key == "brain" and "planning" in brain.capabilities
     assert brain.purpose.startswith("Classifies requests")
     assert registry.get_by_key("browser").requires_approval is True
-    assert "coder" in registry and "NOVA_CODER" in registry
+    assert "coder" in registry and "VAX_CODER" in registry
     summary = registry.summary()
     assert summary["by_risk"] == {"low": 6, "medium": 2, "high": 2}
     assert summary["approval_required"] == ["executor", "browser"]
@@ -231,13 +231,13 @@ def test_registry_synced_with_catalogue():
 
 def test_registry_atomic_batch_replace_disable_snapshot():
     local = AgentRegistry()
-    local.register(Agent("NOVA_X", "Does x.", capabilities=("thing",)))
+    local.register(Agent("VAX_X", "Does x.", capabilities=("thing",)))
     with pytest.raises(ValueError):
-        local.register_many([Agent("NOVA_Y", "Does y."),
-                             Agent("NOVA_X", "Duplicate.")])
+        local.register_many([Agent("VAX_Y", "Does y."),
+                             Agent("VAX_X", "Duplicate.")])
     assert len(local) == 1  # atomic: Y was not registered either
-    assert local.register_many([Agent("NOVA_Y", "Does y.")]) == 1
-    old = local.replace(Agent("NOVA_X", "Does x better.",
+    assert local.register_many([Agent("VAX_Y", "Does y.")]) == 1
+    old = local.replace(Agent("VAX_X", "Does x better.",
                               capabilities=("thing", "other")))
     assert old.purpose == "Does x."
     assert local.get_by_key("x").has_capability("other")
@@ -249,11 +249,11 @@ def test_registry_atomic_batch_replace_disable_snapshot():
     restored = AgentRegistry.from_snapshot(local.snapshot())
     assert restored.keys() == local.keys()
     assert restored.get_by_key("x").enabled is False
-    assert local.unregister("y").name == "NOVA_Y"
+    assert local.unregister("y").name == "VAX_Y"
     assert local.unregister("missing") is None
     with pytest.raises(ValueError):
         Agent("Bad", "purpose", risk_level="extreme")
-    gated = Agent("NOVA_Z", "Risky.", risk_level="high")
+    gated = Agent("VAX_Z", "Risky.", risk_level="high")
     assert gated.requires_approval is True
 
 
@@ -261,8 +261,8 @@ def test_registry_atomic_batch_replace_disable_snapshot():
 # Orchestrator lifecycle, queue, dedupe and pruning
 # ---------------------------------------------------------------------------
 
-from nova_api.schemas.tasks import TaskCreate, TaskStatus
-from nova_api.services.orchestrator import Orchestrator, evaluate_task_result
+from vax_api.schemas.tasks import TaskCreate, TaskStatus
+from vax_api.services.orchestrator import Orchestrator, evaluate_task_result
 
 
 def test_orchestrator_approval_lifecycle_and_history():
@@ -359,8 +359,8 @@ def test_orchestrator_prune_and_result_evaluation():
 # orchestrator bulk/workload/reporting
 # ---------------------------------------------------------------------------
 
-from nova_api.agents.registry import Agent as _RegistryAgent
-from nova_api.agents.registry import AgentRegistry as _Registry
+from vax_api.agents.registry import Agent as _RegistryAgent
+from vax_api.agents.registry import AgentRegistry as _Registry
 
 
 def _fresh_registry():
@@ -411,7 +411,7 @@ def test_registry_tags_batch_enable_and_clone_diff():
 def test_registry_drift_and_team_selection():
     fresh = _fresh_registry()
     fresh.replace(_RegistryAgent(
-        "NOVA_CODER", "Changed purpose.", key="coder",
+        "VAX_CODER", "Changed purpose.", key="coder",
         capabilities=("code_writing",), risk_level="low",
         parallel_safe=True, max_retries=9, timeout_seconds=60))
     drift = {(item["agent"], item["field"]) for item in fresh.drift_from_definitions()}
@@ -428,7 +428,7 @@ def test_registry_drift_and_team_selection():
 
 
 def test_agent_retry_policy_and_tag_copies_are_immutable():
-    agent = _RegistryAgent("NOVA_X", "Purpose.", key="x",
+    agent = _RegistryAgent("VAX_X", "Purpose.", key="x",
                            capabilities=("planning",), tags=("a",))
     assert agent.retry_policy()["max_attempts"] == 3
     tagged = agent.with_tags(["b", "A"])

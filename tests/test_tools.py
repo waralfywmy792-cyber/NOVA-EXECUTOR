@@ -4,10 +4,10 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from nova_api.config import settings
-from nova_api.db import initialize_database
-from nova_api.main import app
-from nova_api.services.tools import ToolError, list_tools, run_tool
+from vax_api.config import settings
+from vax_api.db import initialize_database
+from vax_api.main import app
+from vax_api.services.tools import ToolError, list_tools, run_tool
 
 settings.auth_secret = "test-only-secret-that-is-long-enough-123456"
 initialize_database()
@@ -16,7 +16,7 @@ client = TestClient(app)
 def _headers():
     response = client.post("/v1/auth/register", json={
         "email": f"{uuid4().hex}@example.com",
-        "password": "NOVA-test-password-2026!",
+        "password": "VAX-test-password-2026!",
     })
     assert response.status_code == 201
     return {"Authorization": "Bearer " + response.json()["access_token"]}
@@ -51,7 +51,7 @@ def test_tools_endpoint_requires_login_and_runs():
     assert ran.json()["output"]["result"] == 14
 
 def test_expanded_tools_answer_correctly():
-    assert run_tool("slugify", {"text": "Hello NOVA World!"})["output"]["slug"] == "hello-nova-world"
+    assert run_tool("slugify", {"text": "Hello VAX World!"})["output"]["slug"] == "hello-vax-world"
     assert run_tool("temperature_convert", {"value": 100, "from": "c"})["output"]["fahrenheit"] == 212.0
     assert run_tool("days_between", {"start": "2026-12-16", "end": "2026-12-25"})["output"]["days"] == 9
     stats = run_tool("number_stats", {"numbers": [1, 2, 3, 4]})["output"]
@@ -102,9 +102,9 @@ def test_arabic_text_tools():
     assert out("arabic_digits_convert", {
         "text": "2026", "direction": "to_eastern"})["text"] == "۲۰۲۶"
     tags = out("extract_hashtags_mentions",
-               {"text": "mail a@example.com @nova #برمجة #python #python"})
+               {"text": "mail a@example.com @vax #برمجة #python #python"})
     assert tags["hashtags"] == ["برمجة", "python"]
-    assert tags["mentions"] == ["nova"]
+    assert tags["mentions"] == ["vax"]
     sentences = out("split_sentences", {
         "text": "Dr. Smith paid 3.14 dollars. أهلاً بك؟ Fine!"})
     assert sentences["sentences"] == [
@@ -141,13 +141,13 @@ def test_general_text_tools():
     assert all(len(line) <= 10 for line in wrapped["text"].splitlines())
 
 @pytest.mark.parametrize("mode,expected", [
-    ("upper", "HELLO NOVA"), ("lower", "hello nova"),
-    ("title", "Hello Nova"), ("snake", "hello_nova"),
-    ("kebab", "hello-nova"), ("camel", "helloNova"),
-    ("pascal", "HelloNova"),
+    ("upper", "HELLO VAX"), ("lower", "hello vax"),
+    ("title", "Hello Vax"), ("snake", "hello_vax"),
+    ("kebab", "hello-vax"), ("camel", "helloVax"),
+    ("pascal", "HelloVax"),
 ])
 def test_case_convert_modes(mode, expected):
-    assert out("case_convert", {"text": "hello nova", "mode": mode})["text"] \
+    assert out("case_convert", {"text": "hello vax", "mode": mode})["text"] \
         == expected
 
 def test_data_tools():
@@ -465,7 +465,7 @@ def test_run_tool_rejects_bad_argument_objects():
         run_tool("json_flatten", {"data": nested})
 
 def test_tool_search_categories_and_stats():
-    from nova_api.services.tools import search_tools, tool_categories, tool_stats
+    from vax_api.services.tools import search_tools, tool_categories, tool_stats
 
     stats = tool_stats()
     assert stats["total"] == len(list_tools())
@@ -483,7 +483,7 @@ def test_tool_search_categories_and_stats():
         t["risk"] == "high" for t in search_tools(risk="high"))
 
 def test_instruction_risk_scoring():
-    from nova_api.services.policy import assess_instruction_risk
+    from vax_api.services.policy import assess_instruction_risk
 
     assert assess_instruction_risk("summarize this article")["risk_level"] == "low"
     high = assess_instruction_risk("please delete the old report")
@@ -521,7 +521,7 @@ def test_script_detect():
     arabic = out("script_detect", {"text": "مرحبا بالعالم"})
     assert arabic["dominant_script"] == "arabic"
     assert arabic["direction"] == "rtl" and arabic["arabic_percent"] == 100.0
-    latin = out("script_detect", {"text": "hello nova 2026"})
+    latin = out("script_detect", {"text": "hello vax 2026"})
     assert latin["dominant_script"] == "latin" and latin["direction"] == "ltr"
     assert latin["digits"] == 4
     mixed = out("script_detect", {"text": "الســلام hello"})

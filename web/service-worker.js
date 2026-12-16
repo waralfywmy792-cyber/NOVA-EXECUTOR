@@ -1,4 +1,4 @@
-const CACHE_NAME = "nova-shell-v3";
+const CACHE_NAME = "vax-shell-v3";
 const SHELL = ["/", "/web/app.css", "/web/app.js", "/web/icon.svg", "/manifest.webmanifest"];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(SHELL)));
@@ -53,24 +53,24 @@ self.addEventListener("fetch", event => {
    This file is also loaded as a normal page script right after
    /web/app.js. In the service-worker scope there is no document, so
    everything below is skipped there; in the page it runs once and
-   installs the enhanced loaders through window.NovaWorkspace.
+   installs the enhanced loaders through window.VaxWorkspace.
    --------------------------------------------------------------------- */
-if (typeof document !== 'undefined' && window.NovaWorkspace) {
+if (typeof document !== 'undefined' && window.VaxWorkspace) {
 (() => {
   'use strict';
 
   const {
-    showToast, hideToast, novaApi, isUnavailable, listFrom, make, badge,
+    showToast, hideToast, vaxApi, isUnavailable, listFrom, make, badge,
     formatDate, setStatus, initToolControls, initSandbox,
     loadToolsEnhanced, loadMemoryEnhanced, searchMemories, renderMemoryCards,
-  } = window.NovaWorkspace;
+  } = window.VaxWorkspace;
 
   function localRelatedMemories(memory) {
     const words = (text) => new Set(
       String(text || '').toLowerCase().match(/[a-z0-9\u0600-\u06ff]{3,}/g) || []);
     const ownWords = words(memory.title + ' ' + memory.content);
     const ownTags = new Set(memory.tags || []);
-    return window.NovaWorkspace.getAllMemories()
+    return window.VaxWorkspace.getAllMemories()
       .filter((candidate) => candidate.id !== memory.id)
       .map((candidate) => {
         let score = 0;
@@ -96,7 +96,7 @@ if (typeof document !== 'undefined' && window.NovaWorkspace) {
     $('memory-related-list').replaceChildren();
     box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     try {
-      const data = await novaApi(
+      const data = await vaxApi(
         '/v1/memory/' + encodeURIComponent(memory.id) + '/related');
       const items = listFrom(data, ['related', 'memories', 'results', 'items'])
         .filter((item) => item.id !== memory.id);
@@ -191,7 +191,7 @@ if (typeof document !== 'undefined' && window.NovaWorkspace) {
     button.disabled = true;
     button.textContent = action === 'retry' ? 'Retrying…' : 'Cancelling…';
     try {
-      await novaApi('/v1/dispatch/' + encodeURIComponent(dispatch.id) + '/' + action, {
+      await vaxApi('/v1/dispatch/' + encodeURIComponent(dispatch.id) + '/' + action, {
         method: 'POST',
         body: '{}',
       });
@@ -219,7 +219,7 @@ if (typeof document !== 'undefined' && window.NovaWorkspace) {
     button.disabled = true;
     button.textContent = 'Saving…';
     try {
-      await novaApi('/v1/dispatch/' + encodeURIComponent(dispatch.id) + '/advance', {
+      await vaxApi('/v1/dispatch/' + encodeURIComponent(dispatch.id) + '/advance', {
         method: 'POST',
         body: JSON.stringify({ result: '' }),
       });
@@ -256,7 +256,7 @@ if (typeof document !== 'undefined' && window.NovaWorkspace) {
       submit.disabled = true;
       submit.textContent = 'Saving…';
       try {
-        await novaApi(
+        await vaxApi(
           '/v1/dispatch/' + encodeURIComponent(dispatch.id) +
             '/steps/' + index + '/note',
           { method: 'POST', body: JSON.stringify({ note, text: note }) });
@@ -381,13 +381,13 @@ if (typeof document !== 'undefined' && window.NovaWorkspace) {
     if (!token) return;
     if (force) dispatchUnavailableActions.clear();
     try {
-      const data = await novaApi('/v1/dispatch');
+      const data = await vaxApi('/v1/dispatch');
       const items = listFrom(data, ['assignments', 'dispatches', 'items', 'results']);
       const list = $('dispatch-list');
       list.replaceChildren();
       if (!items.length) {
         list.append(make('p', 'chat-intro',
-          'No dispatches yet. Describe an instruction above and NOVA will split it across agents.'));
+          'No dispatches yet. Describe an instruction above and VAX will split it across agents.'));
         setStatus('dispatch-summary', '');
         return;
       }
@@ -486,7 +486,7 @@ if (typeof document !== 'undefined' && window.NovaWorkspace) {
     const node = $('browser-policy');
     if (!node || !token) return;
     try {
-      const policy = await novaApi('/v1/browser/policy');
+      const policy = await vaxApi('/v1/browser/policy');
       node.textContent = policy.configured
         ? 'Ready: ' + policy.allowlisted_hosts + ' allowlisted host' +
           (policy.allowlisted_hosts === 1 ? '' : 's') +
@@ -494,7 +494,7 @@ if (typeof document !== 'undefined' && window.NovaWorkspace) {
           policy.max_text_chars.toLocaleString() + ' characters of text per page · ' +
           policy.timeout_seconds + 's timeout.'
         : 'No hosts are allowlisted on this server yet, so page reading is ' +
-          'switched off. The owner sets NOVA_INTEGRATION_ALLOWED_HOSTS to enable it.';
+          'switched off. The owner sets VAX_INTEGRATION_ALLOWED_HOSTS to enable it.';
     } catch (error) {
       node.textContent = isUnavailable(error)
         ? 'Browser policy is not available on this server yet.'
@@ -518,7 +518,7 @@ if (typeof document !== 'undefined' && window.NovaWorkspace) {
       validate.disabled = true;
       validate.textContent = 'Checking…';
       try {
-        const result = await novaApi('/v1/browser/validate', {
+        const result = await vaxApi('/v1/browser/validate', {
           method: 'POST',
           body: JSON.stringify({ url }),
         });
@@ -545,7 +545,7 @@ if (typeof document !== 'undefined' && window.NovaWorkspace) {
     const node = $('sandbox-limits');
     if (!node || !token) return;
     try {
-      const data = await novaApi('/v1/sandbox/limits');
+      const data = await vaxApi('/v1/sandbox/limits');
       const limits = data.limits || data;
       node.textContent =
         'Limits: ' + limits.max_code_chars.toLocaleString() + ' characters · ' +
@@ -571,7 +571,7 @@ if (typeof document !== 'undefined' && window.NovaWorkspace) {
       button.disabled = true;
       button.textContent = 'Checking…';
       try {
-        const result = await novaApi('/v1/sandbox/check', {
+        const result = await vaxApi('/v1/sandbox/check', {
           method: 'POST',
           body: JSON.stringify({ code }),
         });
@@ -604,7 +604,7 @@ if (typeof document !== 'undefined' && window.NovaWorkspace) {
     const node = $('tool-summary-line');
     if (!node || !token) return;
     try {
-      const data = await novaApi('/v1/tools/summary');
+      const data = await vaxApi('/v1/tools/summary');
       const summary = data.summary || data;
       const risks = summary.by_risk || {};
       node.textContent =
@@ -662,7 +662,7 @@ if (typeof document !== 'undefined' && window.NovaWorkspace) {
     }
     if (!token) return;
     try {
-      const metrics = await novaApi('/v1/metrics');
+      const metrics = await vaxApi('/v1/metrics');
       const derived = metrics.derived || {};
       grid.append(
         healthCell('Requests', metrics.runtime.total_requests),
@@ -735,7 +735,7 @@ if (typeof document !== 'undefined' && window.NovaWorkspace) {
   }
 
 
-  window.NovaWorkspace.loadRelatedMemories = loadRelatedMemories;
+  window.VaxWorkspace.loadRelatedMemories = loadRelatedMemories;
   installEnhancedWorkspace();
 })();
 }

@@ -1,11 +1,11 @@
-# NOVA EXECUTOR roadmap and current implementation status
+# VAX roadmap and current implementation status
 
-## Implemented and committed on nova-foundation
+## Implemented and committed on vax-foundation
 1. FastAPI backend, Docker image, health/readiness endpoints, and GitHub Actions tests.
 2. SQLAlchemy persistence with SQLite development support and PostgreSQL/psycopg support.
 3. Account registration/login, salted scrypt password hashes, signed expiring bearer tokens, and per-user access isolation.
 4. Persistent per-user tasks, approvals, audit events, and chat conversation history.
-5. OpenAI-compatible provider gateway with server-side credentials and encrypted per-user provider keys in NOVA VAULT.
+5. OpenAI-compatible provider gateway with server-side credentials and encrypted per-user provider keys in VAX VAULT.
 6. Model-backed BRAIN -> selected specialist -> SHADOW task-analysis pipeline with persisted results.
 7. Database-backed worker queue with atomic claims, stale-job recovery, and separate API/worker container configurations.
 8. High-impact approval workflow; approvals record consent but never execute an external action.
@@ -34,7 +34,7 @@ Do not mark any remaining item complete based only on a file or interface stub. 
 - The project is capped at 100 files, and every file is capped at 800
   lines. CI enforces both limits. Oversized modules were redistributed
   into existing files: shared tool/sandbox policy in
-  `nova_api/services/policy.py`, tool handlers with their surfaces
+  `vax_api/services/policy.py`, tool handlers with their surfaces
   (text, data, quantitative, locale, validators), sandbox statement /
   call / builtin mixins, the CSS tail inline in `web/index.html`, and
   the second half of the enhanced workspace in `web/service-worker.js`

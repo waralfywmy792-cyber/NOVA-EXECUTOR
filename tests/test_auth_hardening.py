@@ -3,9 +3,9 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from nova_api.config import settings
-from nova_api.db import initialize_database
-from nova_api.main import app
+from vax_api.config import settings
+from vax_api.db import initialize_database
+from vax_api.main import app
 
 settings.auth_secret = "test-only-secret-that-is-long-enough-123456"
 initialize_database()
@@ -14,7 +14,7 @@ client = TestClient(app)
 
 def _register():
     email = f"{uuid4().hex}@example.com"
-    payload = {"email": email, "password": "NOVA-test-password-2026!"}
+    payload = {"email": email, "password": "VAX-test-password-2026!"}
     response = client.post("/v1/auth/register", json=payload)
     assert response.status_code == 201
     return payload, response.json()["access_token"]
@@ -52,7 +52,7 @@ def test_login_throttling_blocks_repeated_failures():
 
 from datetime import datetime, timedelta, timezone
 
-from nova_api.services.auth import (
+from vax_api.services.auth import (
     assess_session_risk,
     evaluate_password,
     hash_password,
@@ -179,9 +179,9 @@ import time
 import pytest
 from fastapi import HTTPException
 
-from nova_api.db import SessionLocal
-from nova_api.models import AccountToken, User
-from nova_api.services.auth import (
+from vax_api.db import SessionLocal
+from vax_api.models import AccountToken, User
+from vax_api.services.auth import (
     account_token_state,
     login_throttle_decision,
     normalize_email,
@@ -413,7 +413,7 @@ def test_auth_schemas_canonicalise_and_validate():
     import pytest
     from pydantic import ValidationError
 
-    from nova_api.schemas.auth import (
+    from vax_api.schemas.auth import (
         ChangePasswordRequest,
         LoginRequest,
         PasswordBatchCheckRequest,
@@ -427,12 +427,12 @@ def test_auth_schemas_canonicalise_and_validate():
 
     assert RegisterRequest(
         email="  User@Example.COM ",
-        password="NOVA-test-password-2026!").email == "user@example.com"
+        password="VAX-test-password-2026!").email == "user@example.com"
     assert LoginRequest(email="USER@example.com",
                         password="x").email == "user@example.com"
     assert PasswordResetConfirmBody(
         token="  abcdefghijklmnop  ",
-        new_password="NOVA-test-password-2026!").token == "abcdefghijklmnop"
+        new_password="VAX-test-password-2026!").token == "abcdefghijklmnop"
     with pytest.raises(ValidationError):
         ChangePasswordRequest(current_password="same-password-2026!",
                               new_password="same-password-2026!")
@@ -456,20 +456,20 @@ def test_auth_schemas_canonicalise_and_validate():
 def test_password_batch_check_and_optional_auth_dependency():
     payload, token = _register()
     batch = client.post("/v1/auth/password-policy/check-batch", json={
-        "passwords": ["password123", "NOVA-strong-passphrase-2026!"],
+        "passwords": ["password123", "VAX-strong-passphrase-2026!"],
         "email": payload["email"]})
     assert batch.status_code == 200
     body = batch.json()
     assert body["valid_count"] == 1
     assert body["strongest_index"] == 1
-    assert "NOVA-strong" not in batch.text  # candidates never echoed
+    assert "VAX-strong" not in batch.text  # candidates never echoed
     too_many = client.post("/v1/auth/password-policy/check-batch",
                            json={"passwords": ["x"] * 11})
     assert too_many.status_code == 422
     from fastapi.security import HTTPAuthorizationCredentials
 
-    from nova_api.db import SessionLocal
-    from nova_api.services.dependencies import auth_context, optional_current_user, session_counts
+    from vax_api.db import SessionLocal
+    from vax_api.services.dependencies import auth_context, optional_current_user, session_counts
 
     with SessionLocal() as db:
         assert optional_current_user(None, db) is None

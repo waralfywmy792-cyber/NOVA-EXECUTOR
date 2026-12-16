@@ -1,9 +1,9 @@
 from uuid import uuid4
 from fastapi.testclient import TestClient
 from cryptography.fernet import Fernet
-from nova_api.main import app
-from nova_api.config import settings
-from nova_api.db import initialize_database
+from vax_api.main import app
+from vax_api.config import settings
+from vax_api.db import initialize_database
 
 settings.auth_secret = "test-only-secret-key-with-at-least-32-characters"
 initialize_database()
@@ -12,7 +12,7 @@ client = TestClient(app)
 def signed_in_client():
     response = client.post("/v1/auth/register", json={
         "email": f"{uuid4().hex}@example.com",
-        "password": "NOVA-test-password-2026!"
+        "password": "VAX-test-password-2026!"
     })
     assert response.status_code == 201, response.text
     token = response.json()["access_token"]
@@ -37,7 +37,7 @@ def test_database_readiness():
 
 def test_registration_and_login():
     email = f"{uuid4().hex}@example.com"
-    payload = {"email": email, "password": "NOVA-test-password-2026!"}
+    payload = {"email": email, "password": "VAX-test-password-2026!"}
     created = client.post("/v1/auth/register", json=payload)
     assert created.status_code == 201
     assert created.json()["token_type"] == "bearer"
@@ -57,7 +57,7 @@ def test_logout_revokes_only_the_current_access_token():
 
 def test_new_login_token_works_after_previous_token_logout():
     email = f"{uuid4().hex}@example.com"
-    payload = {"email":email,"password":"NOVA-test-password-2026!"}
+    payload = {"email":email,"password":"VAX-test-password-2026!"}
     first = client.post("/v1/auth/register",json=payload)
     first_headers = {"Authorization":"Bearer "+first.json()["access_token"]}
     assert client.post("/v1/auth/logout",headers=first_headers).status_code == 204
@@ -83,11 +83,11 @@ def test_chat_history_is_persisted_and_scoped_to_user(monkeypatch):
         calls.append(messages)
         return f"saved reply {len(calls)}"
     monkeypatch.setattr(settings, "ai_provider", "openai")
-    monkeypatch.setattr("nova_api.routes.chat.generate_reply", stub_reply)
+    monkeypatch.setattr("vax_api.routes.chat.generate_reply", stub_reply)
     owner = signed_in_client()
     other = signed_in_client()
     first = client.post("/v1/chat", headers=owner, json={
-        "messages":[{"role":"user","content":"Remember this project name: NOVA."}]
+        "messages":[{"role":"user","content":"Remember this project name: VAX."}]
     })
     assert first.status_code == 200, first.text
     conversation_id = first.json()["conversation_id"]
@@ -100,7 +100,7 @@ def test_chat_history_is_persisted_and_scoped_to_user(monkeypatch):
     })
     assert second.status_code == 200
     assert len(calls) == 2
-    assert calls[1][0]["content"] == "Remember this project name: NOVA."
+    assert calls[1][0]["content"] == "Remember this project name: VAX."
     assert calls[1][-1]["content"] == "What project name did I give you?"
     messages = client.get(f"/v1/conversations/{conversation_id}/messages", headers=owner)
     assert messages.status_code == 200
@@ -221,7 +221,7 @@ def _stub_chat(monkeypatch):
     async def stub_reply(messages, api_key=None, system_prompt=None):
         return "رد تجريبي"
     monkeypatch.setattr(settings, "ai_provider", "openai")
-    monkeypatch.setattr("nova_api.routes.chat.generate_reply", stub_reply)
+    monkeypatch.setattr("vax_api.routes.chat.generate_reply", stub_reply)
 
 
 def test_conversation_duplicate_export_truncate_stats_and_bulk_delete(monkeypatch):
@@ -260,7 +260,7 @@ def test_conversation_duplicate_export_truncate_stats_and_bulk_delete(monkeypatc
         f"/v1/conversations/{conversation_id}/export?format=markdown",
         headers=owner).json()
     assert markdown["markdown"].startswith("# ")
-    assert "## NOVA" in markdown["markdown"]
+    assert "## VAX" in markdown["markdown"]
 
     truncated = client.post(
         f"/v1/conversations/{clone_id}/truncate",
@@ -279,7 +279,7 @@ def test_chat_uses_saved_preferences_only_as_defaults(monkeypatch):
     _stub_chat(monkeypatch)
     headers = signed_in_client()
     client.post("/v1/memory", headers=headers, json={
-        "title": "مشروع", "content": "اسم المشروع نوفا"})
+        "title": "مشروع", "content": "اسم المشروع فاكس"})
     client.put("/v1/preferences", headers=headers,
                json={"values": {"memory_enabled": False,
                                 "chat_context_messages": 1}})
@@ -373,12 +373,12 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select as _select
 
-from nova_api.db import SessionLocal as _SessionLocal
-from nova_api.models import ChatMessage as _ChatMessage
-from nova_api.models import Conversation as _Conversation
-from nova_api.models import Notification as _Notification
-from nova_api.models import User as _User
-from nova_api.schemas.chat import (
+from vax_api.db import SessionLocal as _SessionLocal
+from vax_api.models import ChatMessage as _ChatMessage
+from vax_api.models import Conversation as _Conversation
+from vax_api.models import Notification as _Notification
+from vax_api.models import User as _User
+from vax_api.schemas.chat import (
     activity_buckets,
     conversation_digest_data,
     extract_action_items,
@@ -398,7 +398,7 @@ from nova_api.schemas.chat import (
 def _register_full():
     email = f"{uuid4().hex}@example.com"
     response = client.post("/v1/auth/register", json={
-        "email": email, "password": "NOVA-test-password-2026!"})
+        "email": email, "password": "VAX-test-password-2026!"})
     assert response.status_code == 201, response.text
     headers = {"Authorization": "Bearer " + response.json()["access_token"]}
     with _SessionLocal() as db:

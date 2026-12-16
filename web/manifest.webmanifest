@@ -22,11 +22,11 @@
     ],
     "id": "/",
     "lang": "en",
-    "name": "NOVA EXECUTOR",
+    "name": "VAX",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "scope": "/",
-    "short_name": "NOVA",
+    "short_name": "VAX",
     "shortcuts": [
         {
             "description": "Open the command center",
@@ -37,7 +37,7 @@
                     "type": "image/svg+xml"
                 }
             ],
-            "name": "Open NOVA workspace",
+            "name": "Open VAX workspace",
             "short_name": "Workspace",
             "url": "/"
         }
