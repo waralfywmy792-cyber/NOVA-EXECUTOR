@@ -49,7 +49,7 @@ Requires Python 3.11+.
 Deploy the web/API service from the **main** branch with railway.json and Dockerfile. Create a second Railway service from the same repository and branch and select railway.worker.json (Dockerfile.worker). Both services must share the same VAX_DATABASE_URL, VAX_AUTH_SECRET, and VAX_VAULT_ENCRYPTION_KEY. Keep a persistent volume if using SQLite; PostgreSQL is recommended for multiple services. Deployment templates are committed, but no cloud service or domain is provisioned by a GitHub commit.
 
 ## Security and remaining work
-Registration is currently open. Implemented account controls include login throttling, email-verification and password-reset flows (delivery requires a configured Resend provider), signed expiring tokens, revocable sessions, and per-user access checks. Remaining launch controls include registration throttling/CAPTCHA, breached-password checks, a complete CSRF/session-hardening design, automated security notices, master-key re-encryption tooling, database migration/version management, automated backups, monitoring, abuse detection, load testing, and independent security review. Store VAX_AUTH_SECRET, VAX_AI_API_KEY, database credentials, and VAX_VAULT_ENCRYPTION_KEY only in the server's private environment. Never put real secrets in GitHub or this chat.
+Registration is invite-only in production when VAX_INVITE_ONLY=true. The first owner account must match VAX_OWNER_EMAIL; only that account can issue hashed, expiring invitations. Development defaults may be changed explicitly for local testing. Implemented account controls include login throttling, email-verification and password-reset flows (delivery requires a configured Resend provider), signed expiring tokens, revocable sessions, and per-user access checks. Remaining launch controls include registration throttling/CAPTCHA, breached-password checks, a complete CSRF/session-hardening design, automated security notices, master-key re-encryption tooling, database migration/version management, automated backups, monitoring, abuse detection, load testing, and independent security review. Store VAX_AUTH_SECRET, VAX_AI_API_KEY, database credentials, and VAX_VAULT_ENCRYPTION_KEY only in the server's private environment. Never put real secrets in GitHub or this chat.
 
 The worker pipeline is model-backed and performs analysis only. The repository includes a restricted tool registry, a no-import/no-file/no-network Python interpreter, and an approval-gated read-only browser fetcher; it does not provide general OS command execution, interactive browser automation, booking/payment/messaging transactions, or native Android/iOS binaries. The ten specialist roles are catalogued, but they are not ten independent always-on autonomous workers; the active model pipeline uses BRAIN, a selected specialist, and SHADOW. Approval records for task analysis are consent records and do not authorize arbitrary external actions. The initial text classifier is not a security boundary. Do not expose this service publicly with sensitive privileges until the remaining controls and an independent security review are complete.
 
@@ -144,3 +144,20 @@ curl -s localhost:8000/ready
 
 The browser/integration tests use mocked transports and resolvers; no test
 makes a real external connection.
+
+
+## Closed beta, usage budget and legal pages
+
+Production registration is closed by default in the deployment templates. Set `VAX_OWNER_EMAIL` to the operator's account email and keep `VAX_INVITE_ONLY=true`. The first account may bootstrap only when its email exactly matches the configured owner email and the database has no users. The owner can create an invitation with `POST /v1/auth/invites`; invite codes are shown once and only their hashes are stored. Invite creation requires the configured owner account. Do not share owner credentials.
+
+AI chat has a configurable rolling 24-hour per-account request allowance (`VAX_AI_DAILY_REQUEST_LIMIT`, default 40) and a per-message character ceiling (`VAX_AI_MAX_INPUT_CHARS`, default 20,000). `GET /v1/usage` shows the account's current allowance. This is a request budget, not exact provider-token billing; set a provider-side hard spending cap as well.
+
+Public information pages: `/about` and `/legal`. The legal page is intentionally marked as a draft with placeholders. It is not a final GDPR compliance certificate: complete the controller identity, processors, retention schedule, international transfers, cookie inventory and contact details, then obtain EU/Italian legal review before public launch.
+
+## Operations templates
+
+- PostgreSQL and Redis run privately on the Compose network; Redis is provisioned for future shared caching/coordination and is not yet a required application dependency.
+- Optional Caddy profile provides automatic HTTPS: set `VAX_DOMAIN`, point DNS to the host, then run `docker compose --profile https up -d`.
+- Run `deploy/backup-postgres.sh` from a host scheduler (daily recommended); store encrypted off-host copies and test restores. The script retains a bounded local history but cannot configure a cloud backup account.
+- API and worker containers run as non-root. Worker additionally uses a read-only root filesystem, dropped Linux capabilities and no-new-privileges.
+- Health probes are `/health` and `/ready`; production operators still need external uptime/error alerting and restore drills.
