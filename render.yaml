@@ -24,6 +24,16 @@ services:
         generateValue: true
       - key: VAX_AI_PROVIDER
         value: none
+      - key: VAX_INVITE_ONLY
+        value: "true"
+      - key: VAX_OWNER_EMAIL
+        sync: false
+      - key: VAX_INVITE_ONLY
+        value: "true"
+      - key: VAX_OWNER_EMAIL
+        sync: false
+      - key: VAX_AI_DAILY_REQUEST_LIMIT
+        value: "40"
       - key: VAX_AI_API_KEY
         sync: false
       - key: VAX_INTEGRATION_ALLOWED_HOSTS
