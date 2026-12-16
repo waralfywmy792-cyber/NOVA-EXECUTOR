@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     trial_seconds: int = Field(default=600, ge=1, le=3600)
     trial_max_actions: int = Field(default=50, ge=1, le=100000)
     trial_max_sessions: int = Field(default=3, ge=1, le=100)
+    # Closed beta controls. Production must remain invite-only until explicitly opened.
+    invite_only: bool = True
+    owner_email: str | None = None
+    ai_daily_request_limit: int = Field(default=40, ge=1, le=10000)
+    ai_max_input_chars: int = Field(default=20000, ge=1000, le=200000)
+    redis_url: str | None = None
     model_config = SettingsConfigDict(env_prefix="VAX_", env_file=".env", extra="ignore")
 
 settings = Settings()
@@ -59,6 +65,10 @@ def production_warnings() -> list[str]:
             warnings.append("database_url is not set; SQLite fallback is in use")
         if not settings.auth_secret:
             warnings.append("auth_secret is not set")
+        if not settings.invite_only:
+            warnings.append("invite_only is disabled; public registration is open")
+        if not settings.owner_email:
+            warnings.append("owner_email is not set; owner-only invite management is unavailable")
         if not settings.vault_encryption_key:
             warnings.append("vault_encryption_key is not set; vault is disabled")
         if settings.ai_provider.casefold() == "none":
