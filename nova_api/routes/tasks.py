@@ -83,7 +83,7 @@ def run_task(task_id: UUID, user: User = Depends(current_user), db: Session = De
     if settings.ai_provider.casefold() not in {"openai", "openai_compatible"}:
         raise HTTPException(status_code=503, detail="Configure NOVA_AI_PROVIDER on the server before scheduling tasks.")
     secret = db.scalar(select(VaultSecret).where(
-        VaultSecret.user_id == user.id, VaultSecret.provider == settings.ai_provider, VaultSecret.label == "default"
+        VaultSecret.user_id == user.id, VaultSecret.provider == settings.ai_provider, VaultSecret.label == "default", VaultSecret.is_active.is_(True)
     ))
     if secret is not None:
         try:

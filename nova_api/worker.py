@@ -63,7 +63,7 @@ async def process_next_task() -> bool:
             secret = db.scalar(select(VaultSecret).where(
                 VaultSecret.user_id == task.user_id,
                 VaultSecret.provider == settings.ai_provider,
-                VaultSecret.label == "default"
+                VaultSecret.label == "default", VaultSecret.is_active.is_(True)
             ))
             api_key = decrypt_secret(secret.encrypted_value) if secret else settings.ai_api_key
             if not api_key:

@@ -1,54 +1,126 @@
-"""Per-user encrypted provider-secret storage. Secret values are never returned by API responses."""
+"""Per-user encrypted provider secrets: save, rotate, revoke, delete.
+
+Secret values are never returned by any API response, and every change is
+written to the audit log without the value itself.
+"""
 from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
 from nova_api.db import get_db
-from nova_api.models import VaultSecret, AuditEvent, User
+from nova_api.models import AuditEvent, User, VaultSecret
 from nova_api.services.dependencies import current_user
-from nova_api.services.vault import encrypt_secret, VaultNotConfigured
+from nova_api.services.vault import VaultNotConfigured, encrypt_secret
 
 router = APIRouter()
+
 
 class SecretCreate(BaseModel):
     provider: str = Field(pattern=r"^(openai|openai_compatible)$")
     label: str = Field(default="default", min_length=1, max_length=80)
     value: str = Field(min_length=20, max_length=500)
 
+
+class SecretRotate(BaseModel):
+    value: str = Field(min_length=20, max_length=500)
+
+
+def _public(secret: VaultSecret) -> dict:
+    return {
+        "id": secret.id,
+        "provider": secret.provider,
+        "label": secret.label,
+        "is_active": bool(secret.is_active),
+        "created_at": secret.created_at.isoformat(),
+        "updated_at": secret.updated_at.isoformat(),
+        "rotated_at": secret.rotated_at.isoformat() if secret.rotated_at else None,
+        "revoked_at": secret.revoked_at.isoformat() if secret.revoked_at else None,
+    }
+
+
+def _own_secret(db: Session, user: User, secret_id: str) -> VaultSecret:
+    secret = db.scalar(select(VaultSecret).where(
+        VaultSecret.id == secret_id, VaultSecret.user_id == user.id
+    ))
+    if secret is None:
+        raise HTTPException(status_code=404, detail="Secret not found.")
+    return secret
+
+
+def _encrypt(value: str) -> str:
+    try:
+        return encrypt_secret(value)
+    except VaultNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
 @router.get("/vault/secrets")
 def list_secrets(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    rows = db.scalars(select(VaultSecret).where(VaultSecret.user_id == user.id).order_by(VaultSecret.created_at.desc())).all()
-    return [{"id":x.id,"provider":x.provider,"label":x.label,"created_at":x.created_at.isoformat()} for x in rows]
+    rows = db.scalars(
+        select(VaultSecret)
+        .where(VaultSecret.user_id == user.id)
+        .order_by(VaultSecret.created_at.desc())
+    ).all()
+    return [_public(row) for row in rows]
+
 
 @router.post("/vault/secrets", status_code=201)
 def save_secret(payload: SecretCreate, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    try:
-        encrypted = encrypt_secret(payload.value)
-    except VaultNotConfigured as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    encrypted = _encrypt(payload.value)
     secret = db.scalar(select(VaultSecret).where(
         VaultSecret.user_id == user.id,
         VaultSecret.provider == payload.provider,
-        VaultSecret.label == payload.label
+        VaultSecret.label == payload.label,
     ))
+    now = datetime.now(timezone.utc)
     if secret is None:
         secret = VaultSecret(user_id=user.id, provider=payload.provider, label=payload.label, encrypted_value=encrypted)
         db.add(secret)
     else:
         secret.encrypted_value = encrypted
-        secret.updated_at = datetime.now(timezone.utc)
-    db.add(AuditEvent(user_id=user.id,event_type="vault.secret.saved",details={"provider":payload.provider,"label":payload.label}))
+        secret.is_active = True
+        secret.revoked_at = None
+        secret.rotated_at = now
+        secret.updated_at = now
+    db.add(AuditEvent(user_id=user.id, event_type="vault.secret.saved", details={"provider": payload.provider, "label": payload.label}))
     db.commit()
     db.refresh(secret)
-    return {"id":secret.id,"provider":secret.provider,"label":secret.label,"stored":True}
+    return {**_public(secret), "stored": True}
+
+
+@router.post("/vault/secrets/{secret_id}/rotate")
+def rotate_secret(secret_id: str, payload: SecretRotate, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    secret = _own_secret(db, user, secret_id)
+    secret.encrypted_value = _encrypt(payload.value)
+    secret.is_active = True
+    secret.revoked_at = None
+    secret.rotated_at = datetime.now(timezone.utc)
+    secret.updated_at = secret.rotated_at
+    db.add(AuditEvent(user_id=user.id, event_type="vault.secret.rotated", details={"provider": secret.provider, "label": secret.label}))
+    db.commit()
+    db.refresh(secret)
+    return {**_public(secret), "rotated": True}
+
+
+@router.post("/vault/secrets/{secret_id}/revoke")
+def revoke_secret(secret_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    secret = _own_secret(db, user, secret_id)
+    secret.is_active = False
+    secret.revoked_at = datetime.now(timezone.utc)
+    secret.updated_at = secret.revoked_at
+    db.add(AuditEvent(user_id=user.id, event_type="vault.secret.revoked", details={"provider": secret.provider, "label": secret.label}))
+    db.commit()
+    db.refresh(secret)
+    return {**_public(secret), "revoked": True}
+
 
 @router.delete("/vault/secrets/{secret_id}", status_code=204)
 def delete_secret(secret_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    secret = db.scalar(select(VaultSecret).where(VaultSecret.id == secret_id, VaultSecret.user_id == user.id))
-    if secret is None:
-        raise HTTPException(status_code=404, detail="Secret not found.")
-    db.add(AuditEvent(user_id=user.id,event_type="vault.secret.deleted",details={"provider":secret.provider,"label":secret.label}))
+    secret = _own_secret(db, user, secret_id)
+    db.add(AuditEvent(user_id=user.id, event_type="vault.secret.deleted", details={"provider": secret.provider, "label": secret.label}))
     db.delete(secret)
     db.commit()
     return None

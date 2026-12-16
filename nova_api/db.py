@@ -39,6 +39,19 @@ def initialize_database() -> None:
                     "ALTER TABLE nova_users "
                     "ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0"
                 ))
+    if inspector.has_table("nova_vault_secrets"):
+        columns = {c["name"] for c in inspector.get_columns("nova_vault_secrets")}
+        upgrades = {
+            "is_active": "BOOLEAN NOT NULL DEFAULT TRUE",
+            "rotated_at": "TIMESTAMP WITH TIME ZONE",
+            "revoked_at": "TIMESTAMP WITH TIME ZONE",
+        }
+        for name, ddl in upgrades.items():
+            if name not in columns:
+                with engine.begin() as conn:
+                    conn.execute(text(
+                        f"ALTER TABLE nova_vault_secrets ADD COLUMN {name} {ddl}"
+                    ))
 
 def get_db() -> Generator[Session, None, None]:
     db = SessionLocal()

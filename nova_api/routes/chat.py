@@ -36,7 +36,7 @@ async def chat(payload: ChatRequest, user: User = Depends(current_user), db: Ses
 
     secret = db.scalar(select(VaultSecret).where(
         VaultSecret.user_id == user.id, VaultSecret.provider == settings.ai_provider,
-        VaultSecret.label == "default"
+        VaultSecret.label == "default", VaultSecret.is_active.is_(True)
     ))
     user_key = None
     if secret is not None:
