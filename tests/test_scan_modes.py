@@ -154,7 +154,7 @@ def test_real_mode_is_default_and_homepage_is_chat_first():
     assert modes["training"]["is_default"] is False
     html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
     # One chat screen: logo, messages, white composer and send button.
-    assert "<title>VAX</title>" in html
+    assert "<title>VAX — كلّمه، يردّ، ويفحص من الشات</title>" in html
     assert 'id="chat-form"' in html
     assert 'id="chat-input"' in html
     assert "ابعت" in html

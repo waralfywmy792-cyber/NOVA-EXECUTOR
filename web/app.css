@@ -172,9 +172,13 @@ body {
   -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 0 14px rgba(225, 29, 46, 0.55));
 }
-.welcome > p:last-of-type {
+.welcome > p {
   position: relative; color: #f6d7db; line-height: 1.85;
-  margin: 0 auto 18px; max-width: 470px; font-size: 16px;
+  margin: 0 auto 12px; max-width: 470px; font-size: 16px;
+}
+.welcome-tagline {
+  color: #d8b4fe !important; font-size: 14px !important;
+  margin-bottom: 18px !important;
 }
 .chips {
   position: relative; display: flex; flex-wrap: wrap; gap: 9px;
