@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 class TaskStatus(StrEnum):
     QUEUED = "queued"
+    AWAITING_APPROVAL = "awaiting_approval"
     REJECTED = "rejected"
 
 class TaskCreate(BaseModel):
@@ -16,3 +17,5 @@ class TaskResponse(BaseModel):
     status: TaskStatus
     message: str
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    risk: str = "low"
+    requires_human_approval: bool = False
