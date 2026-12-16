@@ -182,3 +182,36 @@ def test_user_cannot_read_another_users_task():
                        json={"instruction":"Research renewable energy"}).json()
     response = client.get(f"/v1/tasks/{task['id']}", headers=second)
     assert response.status_code == 404
+
+def test_plan_reports_risk_and_approval_need():
+    safe = client.post("/v1/plan", json={
+        "instruction": "summarize a public article"}).json()
+    assert safe["allowed"] is True
+    assert safe["risk_level"] in {"low", "medium"}
+
+    risky = client.post("/v1/plan", json={
+        "instruction": "delete the old report"}).json()
+    assert risky["risk_level"] == "high"
+    assert risky["requires_human_approval"] is True
+
+    blocked = client.post("/v1/plan", json={
+        "instruction": "wipe database"}).json()
+    assert blocked["allowed"] is False
+    assert blocked["risk_level"] == "critical"
+
+def test_workspace_endpoints_require_auth_and_isolate_users():
+    for path in ("/v1/notifications", "/v1/notifications/stats",
+                 "/v1/preferences", "/v1/preferences/schema",
+                 "/v1/data/export", "/v1/data/export/summary",
+                 "/v1/metrics", "/v1/tools", "/v1/memory",
+                 "/v1/dispatch", "/v1/approvals", "/v1/audit"):
+        assert client.get(path).status_code == 401, path
+
+    first = signed_in_client()
+    second = signed_in_client()
+    client.put("/v1/preferences", headers=first,
+               json={"values": {"language": "it"}})
+    assert client.get("/v1/preferences", headers=first).json(
+    )["preferences"]["language"] == "it"
+    assert client.get("/v1/preferences", headers=second).json(
+    )["preferences"]["language"] == "ar"

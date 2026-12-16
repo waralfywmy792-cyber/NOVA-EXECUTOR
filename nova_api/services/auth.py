@@ -3,11 +3,16 @@ import base64
 import hashlib
 import hmac
 import json
+import math
+import re
 import secrets
 import time
 from datetime import datetime, timezone
+
 from fastapi import HTTPException, status
+
 from nova_api.config import settings
+
 
 def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
@@ -57,8 +62,15 @@ def read_access_token_claims(token: str) -> dict:
         if not hmac.compare_digest(signature, expected):
             raise ValueError("signature")
         claims = json.loads(_unb64(payload))
-        if int(claims["exp"]) <= int(time.time()) or not claims.get("sub"):
+        now = int(time.time())
+        if int(claims["exp"]) <= now or not claims.get("sub"):
             raise ValueError("expired")
+        # Reject tokens minted implausibly far in the future (clock abuse
+        # or a forged payload); 60s of skew covers honest clock drift.
+        if int(claims.get("iat", now)) > now + 60:
+            raise ValueError("issued in the future")
+        if int(claims["exp"]) <= int(claims.get("iat", 0)):
+            raise ValueError("expiry before issue")
         return claims
     except HTTPException:
         raise
@@ -79,3 +91,352 @@ def access_token_fingerprint(token: str) -> str:
 
 def read_access_token(token: str) -> str:
     return str(read_access_token_claims(token)["sub"])
+
+
+# ---------------------------------------------------------------------------
+# Password policy: one testable source of truth for registration, password
+# reset, and the public strength-check endpoint. Evaluation is pure and
+# local: the candidate password is never stored, logged, or echoed back.
+# ---------------------------------------------------------------------------
+
+PASSWORD_MIN_LENGTH = 12
+PASSWORD_MAX_LENGTH = 128
+PASSWORD_MIN_CLASSES = 3
+PASSWORD_MIN_SCORE = 50
+
+# Exact-match blocklist (after stripping trailing digits/punctuation), so a
+# long passphrase that merely contains one of these words is not rejected.
+_COMMON_PASSWORDS = frozenset({
+    "password", "passw0rd", "123456", "123456789", "12345678", "qwerty",
+    "abc123", "111111", "123123", "admin", "letmein", "welcome", "monkey",
+    "dragon", "football", "iloveyou", "sunshine", "master", "shadow",
+    "superman", "trustno1", "starwars", "whatever", "freedom", "baseball",
+    "login", "princess", "solo", "charlie", "aa123456", "donald", "qwerty123",
+    "nova", "novaexecutor", "executor", "changeme", "secret", "default",
+})
+
+_KEYBOARD_WALKS = ("qwerty", "asdfgh", "zxcvbn", "qazwsx", "1qaz2wsx",
+                   "123456", "abcdef", "654321", "fedcba")
+
+_ISSUE_MESSAGES = {
+    "too_short": ("Use at least 12 characters.",
+                  "استخدم 12 حرف على الأقل."),
+    "too_long": ("Use at most 128 characters.",
+                 "استخدم 128 حرف كحد أقصى."),
+    "missing_classes": ("Mix at least three of: lowercase, uppercase, "
+                        "digits, symbols.",
+                        "اخلط 3 أنواع على الأقل: حروف صغيرة وكبيرة وأرقام ورموز."),
+    "common_password": ("This password is too common and easy to guess.",
+                        "كلمة السر دي شائعة جداً وسهل تخمينها."),
+    "contains_email": ("Do not use your email name inside the password.",
+                       "متستخدمش اسم بريدك جوه كلمة السر."),
+    "contains_app_name": ("Do not use the app name inside the password.",
+                          "متستخدمش اسم التطبيق جوه كلمة السر."),
+    "repeated_characters": ("Avoid repeating the same character many times.",
+                            "تجنّب تكرار نفس الحرف مرات كتير."),
+    "sequence": ("Avoid sequences like abc or 1234.",
+                 "تجنّب التسلسلات زي abc أو 1234."),
+    "keyboard_walk": ("Avoid keyboard patterns like qwerty.",
+                      "تجنّب أنماط الكيبورد زي qwerty."),
+    "only_digits_or_letters": ("Combine letters with digits or symbols.",
+                               "اجمع بين الحروف والأرقام أو الرموز."),
+    "low_score": ("Make the password longer and less predictable.",
+                  "خلّي كلمة السر أطول وأصعب في التخمين."),
+    "whitespace_edges": ("Remove spaces at the start or end.",
+                         "شيل المسافات من الأول والآخر."),
+}
+
+
+def password_policy() -> dict:
+    """The public rules, safe to show before a user picks a password."""
+    return {
+        "min_length": PASSWORD_MIN_LENGTH,
+        "max_length": PASSWORD_MAX_LENGTH,
+        "min_character_classes": PASSWORD_MIN_CLASSES,
+        "character_classes": ["lowercase", "uppercase", "digits", "symbols"],
+        "min_score": PASSWORD_MIN_SCORE,
+        "blocked": ["common passwords", "email name", "app name",
+                    "keyboard patterns", "long sequences"],
+        "tip_en": "A long passphrase of unrelated words plus digits and a "
+                  "symbol beats a short complicated password.",
+        "tip_ar": "جملة سر طويلة من كلمات مش مترابطة مع أرقام ورمز "
+                  "أقوى من كلمة سر قصيرة ومعقدة.",
+    }
+
+
+def _character_classes(password: str) -> dict:
+    return {
+        "lowercase": any(char.islower() for char in password),
+        "uppercase": any(char.isupper() for char in password),
+        "digits": any(char.isdigit() for char in password),
+        "symbols": any(not char.isalnum() and not char.isspace()
+                       for char in password),
+    }
+
+
+def _longest_run(password: str) -> int:
+    longest = current = 1
+    for previous, char in zip(password, password[1:]):
+        current = current + 1 if char == previous else 1
+        longest = max(longest, current)
+    return longest if password else 0
+
+
+def _longest_sequence(password: str) -> int:
+    """Longest ascending/descending run such as abcd or 9876."""
+    lowered = password.casefold()
+    longest = current = 1
+    direction = 0
+    for previous, char in zip(lowered, lowered[1:]):
+        step = ord(char) - ord(previous)
+        if step in (1, -1) and previous.isalnum() and char.isalnum():
+            current = current + 1 if step == direction else 2
+            direction = step
+        else:
+            current, direction = 1, 0
+        longest = max(longest, current)
+    return longest if password else 0
+
+
+def _entropy_bits(password: str, classes: dict) -> float:
+    pool = 0
+    if classes["lowercase"]:
+        pool += 26
+    if classes["uppercase"]:
+        pool += 26
+    if classes["digits"]:
+        pool += 10
+    if classes["symbols"]:
+        pool += 33
+    if not pool or not password:
+        return 0.0
+    bits = len(password) * math.log2(pool)
+    # Predictable structure is worth far less than random characters.
+    bits -= max(0, _longest_run(password) - 2) * 4
+    bits -= max(0, _longest_sequence(password) - 3) * 4
+    return round(max(0.0, bits), 1)
+
+
+def evaluate_password(password: str, email: str | None = None) -> dict:
+    """Score a candidate password without storing or returning it."""
+    candidate = password or ""
+    classes = _character_classes(candidate)
+    class_count = sum(classes.values())
+    lowered = candidate.casefold()
+    core = re.sub(r"[^a-z]", "", lowered)
+    stripped_core = re.sub(r"[\d\W_]+$", "", lowered)
+    issues: list[str] = []
+
+    if len(candidate) < PASSWORD_MIN_LENGTH:
+        issues.append("too_short")
+    if len(candidate) > PASSWORD_MAX_LENGTH:
+        issues.append("too_long")
+    if candidate != candidate.strip():
+        issues.append("whitespace_edges")
+    if class_count < PASSWORD_MIN_CLASSES:
+        issues.append("missing_classes")
+    if candidate.isdigit() or candidate.isalpha():
+        issues.append("only_digits_or_letters")
+    if lowered in _COMMON_PASSWORDS or stripped_core in _COMMON_PASSWORDS \
+            or core in _COMMON_PASSWORDS:
+        issues.append("common_password")
+    if email:
+        local = email.split("@", 1)[0].casefold()
+        local_core = re.sub(r"[^a-z0-9]", "", local)
+        if len(local_core) >= 4 and local_core in re.sub(
+                r"[^a-z0-9]", "", lowered):
+            issues.append("contains_email")
+    if "novaexecutor" in re.sub(r"[^a-z]", "", lowered) or \
+            lowered.startswith("nova-") and len(candidate) < 20:
+        issues.append("contains_app_name")
+    if _longest_run(candidate) >= 4:
+        issues.append("repeated_characters")
+    if _longest_sequence(candidate) >= 5:
+        issues.append("sequence")
+    if any(walk in lowered for walk in _KEYBOARD_WALKS) \
+            and len(candidate) < 24:
+        issues.append("keyboard_walk")
+
+    entropy = _entropy_bits(candidate, classes)
+    score = 0
+    score += min(40, len(candidate) * 2)          # length dominates
+    score += class_count * 10                     # variety
+    score += 10 if entropy >= 70 else 5 if entropy >= 50 else 0
+    score -= 12 * len([i for i in issues if i not in
+                       ("too_short", "missing_classes")])
+    if "common_password" in issues:
+        score = min(score, 10)
+    score = max(0, min(100, score))
+    if score < PASSWORD_MIN_SCORE and "low_score" not in issues \
+            and not issues:
+        issues.append("low_score")
+
+    strength = ("very_weak" if score < 30 else "weak" if score < 50 else
+                "fair" if score < 70 else "strong" if score < 90
+                else "excellent")
+    return {
+        "valid": not issues and score >= PASSWORD_MIN_SCORE,
+        "score": score,
+        "strength": strength,
+        "entropy_bits": entropy,
+        "length": len(candidate),
+        "character_classes": classes,
+        "checks": {
+            "min_length": len(candidate) >= PASSWORD_MIN_LENGTH,
+            "max_length": len(candidate) <= PASSWORD_MAX_LENGTH,
+            "enough_classes": class_count >= PASSWORD_MIN_CLASSES,
+            "not_common": "common_password" not in issues,
+            "no_email_name": "contains_email" not in issues,
+            "no_keyboard_walk": "keyboard_walk" not in issues,
+            "no_long_sequence": "sequence" not in issues,
+        },
+        "issues": [{"code": code,
+                    "message_en": _ISSUE_MESSAGES[code][0],
+                    "message_ar": _ISSUE_MESSAGES[code][1]}
+                   for code in issues],
+    }
+
+
+def enforce_password_policy(password: str, email: str | None = None) -> dict:
+    """Raise a 422 with actionable issues, or return the evaluation."""
+    result = evaluate_password(password, email)
+    if not result["valid"]:
+        raise HTTPException(status_code=422, detail={
+            "message": "Password does not meet the security policy.",
+            "issues": result["issues"],
+            "score": result["score"],
+            "policy": password_policy(),
+        })
+    return result
+
+
+def password_hash_needs_upgrade(stored: str) -> bool:
+    """True when a stored hash is not in the current scrypt format."""
+    parts = (stored or "").split("$")
+    if len(parts) != 3 or parts[0] != "scrypt":
+        return True
+    try:
+        return len(_unb64(parts[1])) < 16 or len(_unb64(parts[2])) < 32
+    except (ValueError, TypeError):
+        return True
+
+
+# ---------------------------------------------------------------------------
+# Device parsing and session risk: explainable signals, no raw IP or
+# user-agent is ever returned to clients (only coarse labels and reasons).
+# ---------------------------------------------------------------------------
+
+def parse_user_agent(user_agent: str | None) -> dict:
+    ua = (user_agent or "").strip()
+    lowered = ua.lower()
+    if not ua:
+        return {"device": "Unknown device", "browser": "Browser",
+                "os": "Unknown", "is_mobile": False, "is_bot": False,
+                "label": "Unknown device"}
+    is_bot = any(marker in lowered for marker in
+                 ("bot", "crawler", "spider", "curl/", "wget/",
+                  "python-requests", "headless"))
+    if "iphone" in lowered:
+        device, os_name, mobile = "iPhone", "iOS", True
+    elif "ipad" in lowered:
+        device, os_name, mobile = "iPad", "iPadOS", True
+    elif "android" in lowered:
+        device, os_name = "Android", "Android"
+        mobile = "mobile" in lowered
+    elif "windows" in lowered:
+        device, os_name, mobile = "Windows", "Windows", False
+    elif "macintosh" in lowered or "mac os" in lowered:
+        device, os_name, mobile = "Mac", "macOS", False
+    elif "linux" in lowered:
+        device, os_name, mobile = "Linux", "Linux", False
+    else:
+        device, os_name, mobile = "Device", "Unknown", False
+    if "edg/" in lowered:
+        browser = "Edge"
+    elif "opr/" in lowered or "opera" in lowered:
+        browser = "Opera"
+    elif "chrome" in lowered or "crios" in lowered:
+        browser = "Chrome"
+    elif "firefox" in lowered or "fxios" in lowered:
+        browser = "Firefox"
+    elif "safari" in lowered:
+        browser = "Safari"
+    else:
+        browser = "Browser"
+    return {"device": device, "browser": browser, "os": os_name,
+            "is_mobile": mobile, "is_bot": is_bot,
+            "label": f"{device} · {browser}"[:120]}
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def assess_session_risk(*, created_at: datetime, expires_at: datetime,
+                        last_seen_at: datetime,
+                        revoked_at: datetime | None = None,
+                        is_current: bool = False,
+                        same_network_as_current: bool | None = None,
+                        known_device: bool | None = None,
+                        email_verified: bool = True,
+                        now: datetime | None = None) -> dict:
+    """Explainable 0-100 risk score for one signed-in session.
+
+    Signals are deliberately coarse (age, idleness, network/device
+    familiarity, verification) so the result can be shown to the account
+    owner without leaking addresses or fingerprints.
+    """
+    moment = _as_utc(now or datetime.now(timezone.utc))
+    created, expires = _as_utc(created_at), _as_utc(expires_at)
+    last_seen = _as_utc(last_seen_at)
+    reasons: list[dict] = []
+    score = 0
+
+    def flag(points: int, code: str, en: str, ar: str) -> None:
+        nonlocal score
+        score += points
+        reasons.append({"code": code, "message_en": en, "message_ar": ar})
+
+    active = revoked_at is None and expires > moment
+    if revoked_at is not None:
+        flag(0, "revoked", "Session already revoked.",
+             "الجلسة دي ملغية أصلاً.")
+    elif expires <= moment:
+        flag(0, "expired", "Session already expired.",
+             "الجلسة دي منتهية أصلاً.")
+    age_hours = max(0.0, (moment - created).total_seconds() / 3600)
+    idle_hours = max(0.0, (moment - last_seen).total_seconds() / 3600)
+    if active and idle_hours >= 24 * 7:
+        flag(25, "idle_over_week",
+             "Not used for over a week; revoke it if you do not need it.",
+             "مش مستخدمة من أكتر من أسبوع؛ الغيها لو مش محتاجها.")
+    elif active and idle_hours >= 24:
+        flag(10, "idle_over_day", "Not used for over a day.",
+             "مش مستخدمة من أكتر من يوم.")
+    if active and age_hours >= 24 * 30:
+        flag(15, "old_session", "Session is over 30 days old.",
+             "الجلسة عمرها أكتر من 30 يوم.")
+    if active and same_network_as_current is False and not is_current:
+        flag(20, "different_network",
+             "Last seen on a different network than this device.",
+             "آخر ظهور كان من شبكة مختلفة عن جهازك الحالي.")
+    if active and known_device is False:
+        flag(20, "new_device", "Device not seen before on this account.",
+             "جهاز مش متشاف قبل كده على الحساب ده.")
+    if active and not email_verified:
+        flag(10, "email_unverified",
+             "Account email is not verified yet.",
+             "بريد الحساب لسه مش مؤكد.")
+    if is_current and active:
+        reasons.append({"code": "current_device",
+                        "message_en": "This is the device you are using now.",
+                        "message_ar": "ده الجهاز اللي بتستخدمه دلوقتي."})
+    score = max(0, min(100, score))
+    level = ("inactive" if not active else "low" if score < 20 else
+             "medium" if score < 45 else "high")
+    return {"score": score, "level": level, "active": active,
+            "age_hours": round(age_hours, 1),
+            "idle_hours": round(idle_hours, 1),
+            "expires_in_hours": round(
+                max(0.0, (expires - moment).total_seconds() / 3600), 1),
+            "reasons": reasons}

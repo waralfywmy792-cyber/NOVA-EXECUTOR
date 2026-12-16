@@ -485,3 +485,37 @@ def test_run_tool_rejects_bad_argument_objects():
         current = current["a"]
     with pytest.raises(ToolError):
         run_tool("json_flatten", {"data": nested})
+
+
+def test_tool_search_categories_and_stats():
+    from nova_api.services.tools import search_tools, tool_categories, tool_stats
+
+    stats = tool_stats()
+    assert stats["total"] == len(list_tools())
+    assert stats["requires_approval"] >= 2
+    assert any(c["category"] == "validate" for c in tool_categories())
+
+    arabic = search_tools("arabic")
+    assert arabic and all("arabic" in (
+        t["name"] + t["description"] + t["category"]).casefold()
+        for t in arabic)
+    gated = search_tools(approval=True)
+    assert gated and all(t["requires_approval"] for t in gated)
+    assert search_tools(category="no-such-category") == []
+    assert search_tools(risk="high") == gated or all(
+        t["risk"] == "high" for t in search_tools(risk="high"))
+
+
+def test_instruction_risk_scoring():
+    from nova_api.services.policy import assess_instruction_risk
+
+    assert assess_instruction_risk("summarize this article")["risk_level"] == "low"
+    high = assess_instruction_risk("please delete the old report")
+    assert high["risk_level"] == "high"
+    assert high["requires_approval"] is True
+    assert high["allowed"] is True
+    critical = assess_instruction_risk("wipe database now")
+    assert critical["risk_level"] == "critical"
+    assert critical["allowed"] is False
+    arabic = assess_instruction_risk("احذف الملف القديم")
+    assert arabic["requires_approval"] is True

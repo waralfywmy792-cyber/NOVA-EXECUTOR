@@ -1,15 +1,47 @@
 {
-  "id": "/",
-  "name": "NOVA EXECUTOR",
-  "short_name": "NOVA",
-  "description": "Human-controlled AI task workspace",
-  "start_url": "/",
-  "scope": "/",
-  "display": "standalone",
-  "orientation": "portrait-primary",
-  "background_color": "#090711",
-  "theme_color": "#090711",
-  "icons": [
-    {"src": "/web/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}
-  ]
+    "background_color": "#090711",
+    "categories": [
+        "productivity",
+        "utilities"
+    ],
+    "description": "Human-controlled AI task workspace: agents, approvals, tools, sandbox and a read-only browser agent. Nothing external runs without your approval.",
+    "dir": "ltr",
+    "display": "standalone",
+    "display_override": [
+        "window-controls-overlay",
+        "standalone",
+        "minimal-ui"
+    ],
+    "icons": [
+        {
+            "purpose": "any maskable",
+            "sizes": "any",
+            "src": "/web/icon.svg",
+            "type": "image/svg+xml"
+        }
+    ],
+    "id": "/",
+    "lang": "en",
+    "name": "NOVA EXECUTOR",
+    "orientation": "portrait-primary",
+    "prefer_related_applications": false,
+    "scope": "/",
+    "short_name": "NOVA",
+    "shortcuts": [
+        {
+            "description": "Open the command center",
+            "icons": [
+                {
+                    "sizes": "any",
+                    "src": "/web/icon.svg",
+                    "type": "image/svg+xml"
+                }
+            ],
+            "name": "Open NOVA workspace",
+            "short_name": "Workspace",
+            "url": "/"
+        }
+    ],
+    "start_url": "/",
+    "theme_color": "#090711"
 }
