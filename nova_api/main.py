@@ -1,6 +1,6 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from nova_api.config import settings
@@ -21,6 +21,19 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title=settings.app_name, version="0.5.0",
               description="NOVA task planning, persistent accounts, approvals, encrypted secrets, and AI chat API",
               lifespan=lifespan)
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if request.url.path.startswith("/v1/"):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Vary"] = "Authorization"
+    return response
+
 app.include_router(health_router, tags=["system"])
 app.include_router(tasks_router, prefix="/v1", tags=["tasks"])
 app.include_router(plans_router, prefix="/v1", tags=["planning"])

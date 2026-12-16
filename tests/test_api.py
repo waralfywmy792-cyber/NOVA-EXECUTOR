@@ -18,10 +18,17 @@ def signed_in_client():
     token = response.json()["access_token"]
     return {"Authorization": f"Bearer {token}"}
 
-def test_health_endpoint():
+def test_health_endpoint_and_security_headers():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["x-frame-options"] == "DENY"
+
+def test_pwa_shell_routes():
+    assert client.get("/").status_code == 200
+    assert client.get("/manifest.webmanifest").status_code == 200
+    assert client.get("/service-worker.js").headers["service-worker-allowed"] == "/"
 
 def test_database_readiness():
     response = client.get("/ready")
@@ -71,11 +78,30 @@ def test_high_impact_task_requires_approval_and_never_executes():
     assert response.json()["requires_human_approval"] is True
     approvals = client.get("/v1/approvals", headers=headers).json()
     approval = next(item for item in approvals if item["instruction"] == "Please send payment")
+    before = client.post(f"/v1/tasks/{response.json()['id']}/run", headers=headers)
+    assert before.status_code == 409
     decision = client.post(f"/v1/approvals/{approval['id']}", headers=headers,
                            json={"decision":"approved"})
     assert decision.status_code == 200
     assert decision.json()["execution_started"] is False
     assert decision.json()["task_status"] == "queued"
+
+def test_run_queued_task_through_three_agent_pipeline(monkeypatch):
+    async def fake_pipeline(instruction, api_key=None):
+        return {"pipeline":"test-pipeline","agents":[
+            {"key":"brain","output":"plan"},
+            {"key":"analyst","output":"analysis"},
+            {"key":"shadow","output":"review"}],
+            "external_actions_executed":False}
+    monkeypatch.setattr("nova_api.routes.tasks.run_agent_pipeline", fake_pipeline)
+    headers = signed_in_client()
+    task = client.post("/v1/tasks", headers=headers,
+                       json={"instruction":"Analyze a public climate report"}).json()
+    response = client.post(f"/v1/tasks/{task['id']}/run", headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "completed"
+    assert response.json()["result"]["pipeline"] == "test-pipeline"
+    assert response.json()["result"]["external_actions_executed"] is False
 
 def test_vault_encrypts_and_never_returns_secret():
     headers = signed_in_client()
