@@ -1,26 +1,21 @@
-# NOVA EXECUTOR — integration handoff
-This repository contains application code and integration contracts. It does not mean external services are connected.
+# External integration handoff
 
-## Required external setup
-1. Create a PostgreSQL database (Supabase is supported as a hosting option).
-2. Apply SQL files in order: database/001_initial_schema.sql, then database/002_nova_core.sql.
-3. Deploy the API container (Railway or another Docker host).
-4. Set secrets in the hosting provider:
-   - NOVA_ENVIRONMENT=production
-   - NOVA_DATABASE_URL (PostgreSQL connection string)
-   - NOVA_VAULT_ENCRYPTION_KEY (Fernet key generated securely outside the repository)
-   - NOVA_AI_PROVIDER and provider credentials only after selecting a supported adapter.
-5. Configure HTTPS, allowed origins, backups, log retention, and rate limits before public exposure.
+This repository contains application code and deployment templates only. Supabase, Railway, and AI provider accounts are not connected by these files.
 
-## Security boundaries
-- Never commit .env, API keys, passwords, database URLs, or encryption keys.
-- Do not expose the database directly to the mobile client.
-- Keep provider credentials server-side and encrypt stored values with NOVA VAULT.
-- Require explicit approval for purchases, messages, publishing, deletion, account changes, and other external side effects.
-- Run future execution workers in isolated containers with resource limits and deny-by-default network policy.
+## AI provider
+Configure these variables in the server environment (Railway variables or a private local .env):
+- NOVA_AI_PROVIDER=openai (or openai_compatible)
+- NOVA_AI_API_KEY=<secret provider key>
+- NOVA_AI_BASE_URL=https://api.openai.com/v1 (or the provider's compatible API base)
+- NOVA_AI_MODEL=gpt-4o-mini (or a model enabled for the key)
 
-## Current implementation truth
-- The current API accepts and stores task objects in process memory only.
-- The planner and agent catalogue are deterministic scaffolding; autonomous agents are not enabled.
-- The web interface is an API-connected prototype, not a released mobile app.
-- Database schema and vault encryption primitives are prepared, but database persistence, authentication, provider calls, and worker execution still require implementation and tests.
+The key must never be placed in web assets, mobile builds, GitHub source, or client-side environment variables. The API does not expose it. The /v1/chat endpoint is text-only and does not execute external actions.
+
+## Database
+Apply database/001_initial_schema.sql and database/002_nova_core.sql to the Supabase PostgreSQL database. The current task service is still in-memory; schema presence does not mean runtime persistence is connected. A database repository and migration runner are still required.
+
+## Railway
+Deploy the repository using the Dockerfile. Configure server-side environment variables, including NOVA_VAULT_ENCRYPTION_KEY generated securely for Fernet. Keep production secrets in Railway's private variable store. Health check: /health.
+
+## Not production-ready
+Authentication, authorization, persistent task storage, worker isolation, provider usage limits, rate limiting, full audit integration, and deployment verification are not complete. Do not expose the current build to untrusted users or connect it to accounts with sensitive privileges.
