@@ -1,47 +1,34 @@
 {
-    "background_color": "#090711",
-    "categories": [
-        "productivity",
-        "utilities"
-    ],
-    "description": "VAX — ذكاء اصطناعي تكلمه ويرد، ويفحص من الشات نفسه بإذن مكتوب.",
-    "dir": "rtl",
-    "display": "standalone",
-    "display_override": [
-        "window-controls-overlay",
-        "standalone",
-        "minimal-ui"
-    ],
-    "icons": [
-        {
-            "purpose": "any maskable",
-            "sizes": "any",
-            "src": "/web/icon.svg",
-            "type": "image/svg+xml"
-        }
-    ],
-    "id": "/",
-    "lang": "ar",
-    "name": "VAX",
-    "orientation": "portrait-primary",
-    "prefer_related_applications": false,
-    "scope": "/",
-    "short_name": "VAX",
-    "shortcuts": [
-        {
-            "description": "افتح شات VAX",
-            "icons": [
-                {
-                    "sizes": "any",
-                    "src": "/web/icon.svg",
-                    "type": "image/svg+xml"
-                }
-            ],
-            "name": "شات VAX",
-            "short_name": "VAX",
-            "url": "/"
-        }
-    ],
-    "start_url": "/",
-    "theme_color": "#090711"
+  "background_color": "#090711",
+  "categories": ["productivity", "utilities"],
+  "description": "VAX — مساعدك الذكي لتنفيذ المهام المسموح بها وفحص الأنظمة بإذن.",
+  "dir": "rtl",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "icons": [
+    {
+      "purpose": "any maskable",
+      "sizes": "any",
+      "src": "/web/icon.svg",
+      "type": "image/svg+xml"
+    }
+  ],
+  "id": "/",
+  "lang": "ar",
+  "name": "VAX AI Workspace",
+  "orientation": "portrait-primary",
+  "prefer_related_applications": false,
+  "scope": "/",
+  "short_name": "VAX",
+  "shortcuts": [
+    {
+      "description": "افتح مساحة عمل VAX",
+      "icons": [{"sizes": "any", "src": "/web/icon.svg", "type": "image/svg+xml"}],
+      "name": "مساحة VAX",
+      "short_name": "VAX",
+      "url": "/"
+    }
+  ],
+  "start_url": "/",
+  "theme_color": "#090711"
 }
