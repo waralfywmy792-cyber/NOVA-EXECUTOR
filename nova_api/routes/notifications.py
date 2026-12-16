@@ -12,9 +12,31 @@ router = APIRouter()
 
 @router.get("/notifications")
 def list_notifications(unread_only: bool = False, limit: int = 50,
+                       offset: int = 0, kind: str | None = None,
+                       q: str | None = None,
                        user: User = Depends(current_user),
                        db: Session = Depends(get_db)):
-    return svc.list_notifications(db, user, unread_only=unread_only, limit=limit)
+    return svc.list_notifications(
+        db, user, unread_only=unread_only, limit=limit, offset=offset,
+        kind=kind, query_text=q)
+
+
+@router.get("/notifications/stats")
+def notification_stats(user: User = Depends(current_user),
+                       db: Session = Depends(get_db)):
+    return svc.notification_stats(db, user)
+
+
+@router.post("/notifications/read-kind/{kind}")
+def read_kind(kind: str, user: User = Depends(current_user),
+              db: Session = Depends(get_db)):
+    return {"marked_read": svc.mark_kind_read(db, user, kind)}
+
+
+@router.delete("/notifications/read")
+def delete_read(user: User = Depends(current_user),
+                db: Session = Depends(get_db)):
+    return {"deleted": svc.delete_read_notifications(db, user)}
 
 
 @router.post("/notifications/read-all")

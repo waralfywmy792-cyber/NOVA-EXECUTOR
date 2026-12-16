@@ -35,3 +35,17 @@ def import_data(payload: dict, user: User = Depends(current_user),
            f"Added {result['memories_added']} memories.", kind="system")
     db.commit()
     return result
+
+
+@router.get("/data/export/summary")
+def export_summary(user: User = Depends(current_user),
+                   db: Session = Depends(get_db)):
+    return svc.export_summary(db, user)
+
+
+@router.post("/data/import/validate")
+def validate_import(payload: dict, user: User = Depends(current_user)):
+    try:
+        return svc.validate_import_payload(payload)
+    except svc.ImportError_ as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

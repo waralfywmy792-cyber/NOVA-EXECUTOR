@@ -22,10 +22,28 @@ def read_preferences(user: User = Depends(current_user),
     return {"preferences": svc.get_preferences(db, user)}
 
 
+@router.get("/preferences/schema")
+def read_preference_schema(user: User = Depends(current_user)):
+    return {"schema": svc.preference_schema()}
+
+
+@router.post("/preferences/reset")
+def reset_preferences(user: User = Depends(current_user),
+                      db: Session = Depends(get_db)):
+    before = svc.get_preferences(db, user)
+    updated = svc.reset_preferences(db, user)
+    db.add(AuditEvent(user_id=user.id, event_type="preferences.reset",
+                      details={"changed": sorted(svc.preference_diff(before, updated))}))
+    db.commit()
+    return {"preferences": updated,
+            "changed": svc.preference_diff(before, updated)}
+
+
 @router.put("/preferences")
 def write_preferences(payload: PreferenceUpdate,
                       user: User = Depends(current_user),
                       db: Session = Depends(get_db)):
+    before = svc.get_preferences(db, user)
     try:
         updated = svc.update_preferences(db, user, payload.values)
     except svc.PreferenceError as exc:
@@ -36,4 +54,5 @@ def write_preferences(payload: PreferenceUpdate,
         notify(db, user.id, "Settings updated",
                "Your NOVA preferences were saved.", kind="system")
     db.commit()
-    return {"preferences": updated}
+    return {"preferences": updated,
+            "changed": svc.preference_diff(before, updated)}
