@@ -12,12 +12,16 @@
 9. Web workspace with login, AI conversation, chat history, task history, approval controls, agent directory, and vault management.
 10. Installable PWA shell for Android/desktop browsers.
 11. Tests covering API auth, persistence, task isolation, approvals, encrypted vault storage, conversation memory, provider gateway, agent pipeline, worker queue, and PWA routes.
+12. Tool Registry with per-tool permission/risk, filterable listing (`q`, `category`, `risk`, `requires_approval`), summary/detail endpoints, and audit records that store argument keys only.
+13. Restricted sandbox (no imports/files/network) with published limits and a syntax-only pre-flight endpoint that names blocked imports without executing code.
+14. Read-only browser agent over an SSRF-hardened integration layer: HTTPS + allowlist + public-address-only DNS (CGNAT, mapped/6to4/Teredo/NAT64 and metadata ranges refused), no redirects, size/time caps, approval-before-fetch and execute-exactly-once. Extraction returns headings, metadata, images and deduplicated internal/external links.
+15. Liveness (`/health`) separated from readiness (`/ready`, real database check, latency, 503 when down, secret-free configuration/degraded reporting); authenticated metrics with error rate and tool/sandbox/integration summaries.
 
 ## Still required before the intended full product
 1. Worker retries, cancellation, progress reporting, dead-letter handling, and multi-worker load testing.
-2. Real tool registry with per-tool permissions, user-scoped allowlists, and independent policy enforcement.
-3. Isolated execution sandbox for code/commands; resource limits, filesystem isolation, and deny-by-default network access.
-4. Authorized browser automation and external integrations for booking, messaging, documents, and other workflows.
+2. User-scoped tool allowlists and independent policy enforcement beyond the registry's permission/risk declarations.
+3. OS-level isolated execution for arbitrary commands (the current sandbox is a restricted interpreter for snippets, not a container/VM boundary).
+4. Authorized browser *automation* (clicking, forms, sessions) and external integrations for booking, messaging, documents, and other workflows. Read-only page extraction is implemented; automation is not.
 5. Long-term semantic memory and user-controlled retention beyond the current saved conversation history.
 6. Production authentication: email verification, registration/login throttling, password reset, token revocation, and hardened sessions.
 7. Vault key rotation, credential lifecycle controls, and provider usage limits.
@@ -25,3 +29,25 @@
 9. Observability, backups, load tests, security review, penetration tests, and verified production deployment.
 
 Do not mark any remaining item complete based only on a file or interface stub. External services (Railway, Supabase, and the model provider) must be configured and verified separately. No production service has been deployed by this repository update.
+
+## Update: structure limits and growth batch
+- The project is capped at 100 files, and every file is capped at 800
+  lines. CI enforces both limits. Oversized modules were redistributed
+  into existing files: shared tool/sandbox policy in
+  `nova_api/services/policy.py`, tool handlers with their surfaces
+  (text, data, quantitative, locale, validators), sandbox statement /
+  call / builtin mixins, the CSS tail inline in `web/index.html`, and
+  the second half of the enhanced workspace in `web/service-worker.js`
+  behind a page-only guard.
+- Accounts gained a checkable password policy, session risk scoring,
+  a security summary, and vault rotation health reporting.
+- Tasks, approvals, audit and dispatch gained filtering, statistics
+  and explicit retry/approval guards; the worker gained a classified
+  retry policy with anti-starvation priority aging.
+- Notifications, preferences and data portability gained filtering,
+  statistics, schema/reset, dry-run import validation and secret-key
+  detection in exports.
+- Still not done, honestly: native Android/iOS apps, OS-level sandbox
+  isolation, browser automation beyond read-only fetching, semantic
+  memory embeddings, master-key rotation, and a verified production
+  deployment. Line count grows only with tested features.

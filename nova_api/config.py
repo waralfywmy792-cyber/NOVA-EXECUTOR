@@ -41,3 +41,29 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="NOVA_", env_file=".env", extra="ignore")
 
 settings = Settings()
+
+
+def production_warnings() -> list[str]:
+    """Configuration gaps that matter before a real deployment.
+
+    Returns warnings only; never includes secret values.
+    """
+    warnings: list[str] = []
+    if settings.environment.casefold() == "production":
+        if not settings.database_url:
+            warnings.append("database_url is not set; SQLite fallback is in use")
+        if not settings.auth_secret:
+            warnings.append("auth_secret is not set")
+        if not settings.vault_encryption_key:
+            warnings.append("vault_encryption_key is not set; vault is disabled")
+        if settings.ai_provider.casefold() == "none":
+            warnings.append("ai_provider is none; chat has no model provider")
+        if settings.email_provider.casefold() == "none":
+            warnings.append(
+                "email_provider is none; reset/verification mail cannot send")
+        if not settings.integration_allowed_hosts.strip():
+            warnings.append(
+                "integration_allowed_hosts is empty; browser fetch is blocked")
+        if settings.app_base_url.startswith("http://localhost"):
+            warnings.append("app_base_url still points at localhost")
+    return warnings

@@ -191,3 +191,16 @@ class UserPreference(Base):
     user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("nova_users.id", ondelete="CASCADE"), primary_key=True)
     values: Mapped[dict] = mapped_column(JSON, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+def model_inventory() -> list[dict]:
+    """Table and column inventory for diagnostics, without any row data."""
+    inventory = []
+    for table in Base.metadata.sorted_tables:
+        inventory.append({
+            "table": table.name,
+            "columns": [column.name for column in table.columns],
+            "primary_key": [column.name for column in table.primary_key.columns],
+            "indexes": sorted(index.name for index in table.indexes if index.name),
+        })
+    return inventory

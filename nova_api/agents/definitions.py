@@ -47,6 +47,17 @@ class AgentDefinition:
     outputs: tuple[str, ...] = field(default_factory=tuple)
 
     def __post_init__(self) -> None:
+        if not self.key or self.key != self.key.strip().lower() \
+                or not all(ch.isalnum() or ch == "_" for ch in self.key):
+            raise ValueError(f"agent key must be a lowercase slug: {self.key!r}")
+        if not self.name.strip() or not self.purpose.strip():
+            raise ValueError("agent name and purpose are required")
+        for field_name in ("capabilities", "inputs", "outputs"):
+            values = getattr(self, field_name)
+            cleaned = tuple(str(v).strip().lower() for v in values if str(v).strip())
+            if len(cleaned) != len(set(cleaned)):
+                raise ValueError(f"duplicate {field_name} for agent {self.key!r}")
+            object.__setattr__(self, field_name, cleaned)
         if self.risk_level not in RISK_LEVELS:
             raise ValueError(f"unknown risk_level: {self.risk_level!r}")
         if self.max_retries < 0:
@@ -65,6 +76,22 @@ class AgentDefinition:
     def has_capability(self, capability: str) -> bool:
         return capability.strip().lower() in self.capabilities
 
+    def has_all_capabilities(self, capabilities) -> bool:
+        return all(self.has_capability(cap) for cap in capabilities)
+
+    def retry_policy(self) -> dict:
+        """Retry/timeout budget as the dispatcher should apply it."""
+        return {
+            "max_retries": self.max_retries,
+            "max_attempts": self.max_attempts,
+            "timeout_seconds": self.timeout_seconds,
+            # Worst case wall-clock if every attempt burns its full timeout.
+            "worst_case_seconds": self.max_attempts * self.timeout_seconds,
+        }
+
+    def risk_at_least(self, level: str) -> bool:
+        return risk_rank(self.risk_level) >= risk_rank(level)
+
     def to_dict(self) -> dict:
         return {
             "key": self.key,
@@ -81,6 +108,7 @@ class AgentDefinition:
             "timeout_seconds": self.timeout_seconds,
             "inputs": list(self.inputs),
             "outputs": list(self.outputs),
+            "retry_policy": self.retry_policy(),
         }
 
 
@@ -217,4 +245,99 @@ def catalogue() -> dict:
             {cap for agent in AGENTS for cap in agent.capabilities}
         ),
         "approval_required": [a.key for a in approval_required_agents()],
+        "summary": catalogue_summary(),
+    }
+
+
+def parallel_safe_agents() -> list[AgentDefinition]:
+    return [agent for agent in AGENTS if agent.parallel_safe]
+
+
+def find_agents(*, capability: str | None = None,
+                capabilities=(), risk_level: str | None = None,
+                max_risk_level: str | None = None,
+                requires_approval: bool | None = None,
+                parallel_safe: bool | None = None,
+                enabled: bool | None = None) -> list[AgentDefinition]:
+    """Catalogue search combining every metadata filter (AND semantics)."""
+    wanted = list(capabilities) + ([capability] if capability else [])
+    if risk_level is not None and risk_level.lower() not in RISK_LEVELS:
+        raise ValueError(f"unknown risk_level: {risk_level!r}")
+    if max_risk_level is not None and max_risk_level.lower() not in RISK_LEVELS:
+        raise ValueError(f"unknown risk_level: {max_risk_level!r}")
+    result = []
+    for agent in AGENTS:
+        if wanted and not agent.has_all_capabilities(wanted):
+            continue
+        if risk_level is not None and agent.risk_level != risk_level.lower():
+            continue
+        if max_risk_level is not None and \
+                risk_rank(agent.risk_level) > risk_rank(max_risk_level):
+            continue
+        if requires_approval is not None and \
+                agent.requires_approval is not requires_approval:
+            continue
+        if parallel_safe is not None and agent.parallel_safe is not parallel_safe:
+            continue
+        if enabled is not None and agent.enabled is not enabled:
+            continue
+        result.append(agent)
+    return result
+
+
+def capability_index() -> dict[str, list[str]]:
+    """Capability -> agent keys providing it, catalogue order preserved."""
+    index: dict[str, list[str]] = {}
+    for agent in AGENTS:
+        for capability in agent.capabilities:
+            index.setdefault(capability, []).append(agent.key)
+    return dict(sorted(index.items()))
+
+
+def shared_capabilities() -> dict[str, list[str]]:
+    """Capabilities more than one agent can cover (fallback options)."""
+    return {cap: keys for cap, keys in capability_index().items()
+            if len(keys) > 1}
+
+
+def agent_retry_budget(key: str) -> dict | None:
+    agent = get_agent(key)
+    return agent.retry_policy() if agent else None
+
+
+def validate_catalogue(agents=AGENTS) -> list[str]:
+    """Structural problems in a catalogue (empty list means valid)."""
+    errors: list[str] = []
+    keys = [agent.key for agent in agents]
+    if len(keys) != len(set(keys)):
+        errors.append("duplicate agent keys")
+    for agent in agents:
+        if agent.risk_level == "high" and not agent.requires_approval:
+            errors.append(f"{agent.key}: high risk without approval gate")
+        if not agent.capabilities:
+            errors.append(f"{agent.key}: no capabilities declared")
+        if not agent.inputs or not agent.outputs:
+            errors.append(f"{agent.key}: inputs/outputs not declared")
+        if agent.parallel_safe and agent.risk_level == "high":
+            errors.append(f"{agent.key}: high-risk agent marked parallel-safe")
+    return errors
+
+
+def catalogue_summary() -> dict:
+    """Counts and budgets for dashboards; no per-agent bodies."""
+    by_risk = {level: len(agents_by_risk(level)) for level in RISK_LEVELS}
+    return {
+        "total_agents": len(AGENTS),
+        "enabled_agents": sum(1 for agent in AGENTS if agent.enabled),
+        "by_risk": by_risk,
+        "approval_required": [a.key for a in approval_required_agents()],
+        "parallel_safe": [a.key for a in parallel_safe_agents()],
+        "capabilities": sorted(capability_index()),
+        "shared_capabilities": shared_capabilities(),
+        "total_timeout_budget_seconds": sum(
+            a.timeout_seconds for a in AGENTS),
+        "max_worst_case_seconds": max(
+            (a.retry_policy()["worst_case_seconds"] for a in AGENTS),
+            default=0),
+        "valid": not validate_catalogue(),
     }

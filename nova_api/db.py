@@ -95,3 +95,23 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         db.close()
+
+
+def database_health() -> dict:
+    """Connectivity and table inventory without exposing the database URL."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        inspector = inspect(engine)
+        tables = sorted(inspector.get_table_names())
+        return {
+            "status": "connected",
+            "dialect": engine.dialect.name,
+            "tables": tables,
+            "table_count": len(tables),
+        }
+    except SQLAlchemyError:
+        return {"status": "unavailable", "dialect": engine.dialect.name,
+                "tables": [], "table_count": 0}

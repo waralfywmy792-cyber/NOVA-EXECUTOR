@@ -13,7 +13,13 @@ from sqlalchemy.orm import Session
 from nova_api.db import get_db
 from nova_api.models import AuditEvent, User, VaultSecret
 from nova_api.services.dependencies import current_user
-from nova_api.services.vault import VaultNotConfigured, encrypt_secret
+from nova_api.services.vault import (
+    VaultNotConfigured,
+    assess_secret_value,
+    encrypt_secret,
+    secret_age_info,
+    vault_health,
+)
 
 router = APIRouter()
 
@@ -29,6 +35,7 @@ class SecretRotate(BaseModel):
 
 
 def _public(secret: VaultSecret) -> dict:
+    """Metadata plus age/rotation health; never the secret value."""
     return {
         "id": secret.id,
         "provider": secret.provider,
@@ -38,6 +45,12 @@ def _public(secret: VaultSecret) -> dict:
         "updated_at": secret.updated_at.isoformat(),
         "rotated_at": secret.rotated_at.isoformat() if secret.rotated_at else None,
         "revoked_at": secret.revoked_at.isoformat() if secret.revoked_at else None,
+        **secret_age_info(
+            created_at=secret.created_at,
+            rotated_at=secret.rotated_at,
+            revoked_at=secret.revoked_at,
+            is_active=bool(secret.is_active),
+        ),
     }
 
 
@@ -58,13 +71,45 @@ def _encrypt(value: str) -> str:
 
 
 @router.get("/vault/secrets")
-def list_secrets(user: User = Depends(current_user), db: Session = Depends(get_db)):
+def list_secrets(status_filter: str | None = None,
+                 user: User = Depends(current_user),
+                 db: Session = Depends(get_db)):
     rows = db.scalars(
         select(VaultSecret)
         .where(VaultSecret.user_id == user.id)
         .order_by(VaultSecret.created_at.desc())
     ).all()
-    return [_public(row) for row in rows]
+    public = [_public(row) for row in rows]
+    if status_filter is not None:
+        allowed = {"active", "revoked", "fresh", "due_soon", "overdue"}
+        if status_filter not in allowed:
+            raise HTTPException(
+                status_code=422,
+                detail="status_filter must be one of: "
+                       + ", ".join(sorted(allowed)),
+            )
+        if status_filter == "active":
+            public = [row for row in public if row["is_active"]]
+        else:
+            public = [row for row in public
+                      if row["rotation_status"] == status_filter]
+    return public
+
+
+@router.get("/vault/health")
+def vault_health_summary(user: User = Depends(current_user),
+                         db: Session = Depends(get_db)):
+    """Rotation alerts for this user's keys only; no values, ever."""
+    rows = db.scalars(
+        select(VaultSecret).where(VaultSecret.user_id == user.id)
+    ).all()
+    return vault_health([_public(row) for row in rows])
+
+
+@router.get("/vault/secrets/{secret_id}")
+def get_secret(secret_id: str, user: User = Depends(current_user),
+               db: Session = Depends(get_db)):
+    return _public(_own_secret(db, user, secret_id))
 
 
 @router.post("/vault/secrets", status_code=201)
@@ -88,7 +133,9 @@ def save_secret(payload: SecretCreate, user: User = Depends(current_user), db: S
     db.add(AuditEvent(user_id=user.id, event_type="vault.secret.saved", details={"provider": payload.provider, "label": payload.label}))
     db.commit()
     db.refresh(secret)
-    return {**_public(secret), "stored": True}
+    assessment = assess_secret_value(payload.value, payload.provider)
+    return {**_public(secret), "stored": True,
+            "value_warnings": assessment["warnings"]}
 
 
 @router.post("/vault/secrets/{secret_id}/rotate")
@@ -102,7 +149,9 @@ def rotate_secret(secret_id: str, payload: SecretRotate, user: User = Depends(cu
     db.add(AuditEvent(user_id=user.id, event_type="vault.secret.rotated", details={"provider": secret.provider, "label": secret.label}))
     db.commit()
     db.refresh(secret)
-    return {**_public(secret), "rotated": True}
+    assessment = assess_secret_value(payload.value, secret.provider)
+    return {**_public(secret), "rotated": True,
+            "value_warnings": assessment["warnings"]}
 
 
 @router.post("/vault/secrets/{secret_id}/revoke")

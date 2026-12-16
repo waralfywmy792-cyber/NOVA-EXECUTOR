@@ -5,29 +5,48 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from nova_api.config import settings
 from nova_api.db import get_db
-from nova_api.models import AccountToken, AuditEvent, LoginAttempt, RevokedAccessToken, User, UserSession
-from nova_api.schemas.auth import AuthResponse, LoginRequest, RegisterRequest
+from nova_api.models import (
+    AccountToken,
+    AuditEvent,
+    LoginAttempt,
+    RevokedAccessToken,
+    User,
+    UserSession,
+)
+from nova_api.schemas.auth import (
+    AuthResponse,
+    LoginRequest,
+    PasswordCheckRequest,
+    PasswordCheckResponse,
+    PasswordPolicyResponse,
+    RegisterRequest,
+)
 from nova_api.services.auth import (
     access_token_expiry,
     access_token_fingerprint,
     create_access_token_with_jti,
+    enforce_password_policy,
+    evaluate_password,
     hash_password,
+    parse_user_agent,
+    password_policy,
     read_access_token_claims,
     verify_password,
 )
+from nova_api.services.dependencies import bearer, current_user, session_risk
 from nova_api.services.email import (
     EmailDeliveryError,
     EmailNotConfigured,
     deliver_account_token,
     email_configured,
+    mask_email,
 )
-from pydantic import BaseModel, EmailStr, Field
-from nova_api.services.dependencies import bearer, current_user
 
 router = APIRouter()
 
@@ -52,36 +71,7 @@ def _client_ip(request: Request) -> str:
 
 
 def _device_label(request: Request) -> str:
-    ua = (request.headers.get("user-agent") or "").strip()
-    if not ua:
-        return "Unknown device"
-    lowered = ua.lower()
-    if "iphone" in lowered:
-        device = "iPhone"
-    elif "ipad" in lowered:
-        device = "iPad"
-    elif "android" in lowered:
-        device = "Android"
-    elif "windows" in lowered:
-        device = "Windows"
-    elif "macintosh" in lowered or "mac os" in lowered:
-        device = "Mac"
-    elif "linux" in lowered:
-        device = "Linux"
-    else:
-        device = "Device"
-    if "edg/" in lowered:
-        browser = "Edge"
-    elif "chrome" in lowered:
-        browser = "Chrome"
-    elif "firefox" in lowered:
-        browser = "Firefox"
-    elif "safari" in lowered:
-        browser = "Safari"
-    else:
-        browser = "Browser"
-    return f"{device} · {browser}"[:120]
-
+    return parse_user_agent(request.headers.get("user-agent"))["label"]
 
 def _issue_token(db: Session, user: User, request: Request) -> str:
     token, jti, iat, exp = create_access_token_with_jti(user.id, user.token_version or 0)
@@ -128,6 +118,7 @@ def _check_login_throttle(db: Session, email: str, ip: str) -> None:
 @router.post("/auth/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, request: Request, db: Session = Depends(get_db)):
     email = str(payload.email).strip().lower()
+    enforce_password_policy(payload.password, email)
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
     user = User(email=email, password_hash=hash_password(payload.password))
@@ -222,25 +213,55 @@ def logout_all(
 
 # --- Sessions / devices -------------------------------------------------
 
+@router.get("/auth/password-policy", response_model=PasswordPolicyResponse)
+def get_password_policy():
+    """Public rules so clients can guide users before they submit."""
+    return password_policy()
+
+
+@router.post("/auth/password-policy/check",
+             response_model=PasswordCheckResponse)
+def check_password(payload: PasswordCheckRequest):
+    """Score a candidate password. Nothing is stored, logged, or echoed."""
+    email = str(payload.email).lower() if payload.email else None
+    return evaluate_password(payload.password, email)
+
+
+def _session_rows(db: Session, user: User):
+    return db.scalars(
+        select(UserSession)
+        .where(UserSession.user_id == user.id)
+        .order_by(UserSession.created_at.desc())
+        .limit(50)
+    ).all()
+
+
+def _known_devices(rows) -> set:
+    """Device labels seen in more than one session on this account."""
+    counts: dict[str, int] = {}
+    for row in rows:
+        counts[row.device_label] = counts.get(row.device_label, 0) + 1
+    return {label for label, count in counts.items() if count > 1}
+
+
 @router.get("/auth/sessions")
 def list_sessions(
+    request: Request,
     user: User = Depends(current_user),
     credentials: HTTPAuthorizationCredentials = Depends(bearer),
     db: Session = Depends(get_db),
 ):
     current_jti = str(read_access_token_claims(credentials.credentials).get("jti", ""))
     now = datetime.now(timezone.utc)
-    rows = db.scalars(
-        select(UserSession)
-        .where(UserSession.user_id == user.id)
-        .order_by(UserSession.created_at.desc())
-        .limit(50)
-    ).all()
+    rows = _session_rows(db, user)
+    known = _known_devices(rows)
+    current_ip_hash = _hash(_client_ip(request))
     sessions = []
     for row in rows:
         expires = row.expires_at
         if expires.tzinfo is None:
             expires = expires.replace(tzinfo=timezone.utc)
+        is_current = row.jti == current_jti
         sessions.append({
             "id": row.id,
             "device": row.device_label,
@@ -249,9 +270,99 @@ def list_sessions(
             "last_seen_at": row.last_seen_at.isoformat(),
             "revoked": row.revoked_at is not None,
             "active": row.revoked_at is None and expires > now,
-            "current": row.jti == current_jti,
+            "current": is_current,
+            "risk": session_risk(
+                row, user=user, is_current=is_current,
+                current_ip_hash=current_ip_hash,
+                known_device=(row.device_label in known) or is_current,
+                now=now,
+            ),
         })
-    return {"sessions": sessions, "email_verified": bool(user.email_verified)}
+    active = [item for item in sessions if item["active"]]
+    return {
+        "sessions": sessions,
+        "email_verified": bool(user.email_verified),
+        "summary": {
+            "total": len(sessions),
+            "active": len(active),
+            "devices": len({item["device"] for item in active}),
+            "high_risk": sum(1 for item in active
+                             if item["risk"]["level"] == "high"),
+            "medium_risk": sum(1 for item in active
+                               if item["risk"]["level"] == "medium"),
+        },
+    }
+
+
+@router.get("/auth/security-summary")
+def security_summary(
+    request: Request,
+    user: User = Depends(current_user),
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+    db: Session = Depends(get_db),
+):
+    """Owner-only account security posture with actionable next steps."""
+    now = datetime.now(timezone.utc)
+    rows = _session_rows(db, user)
+    known = _known_devices(rows)
+    current_jti = str(read_access_token_claims(
+        credentials.credentials).get("jti", ""))
+    risks = [
+        session_risk(row, user=user, is_current=row.jti == current_jti,
+                     current_ip_hash=_hash(_client_ip(request)),
+                     known_device=(row.device_label in known)
+                     or row.jti == current_jti, now=now)
+        for row in rows
+    ]
+    active_risks = [risk for risk in risks if risk["active"]]
+    recommendations = []
+    if not user.email_verified:
+        recommendations.append({
+            "code": "verify_email",
+            "message_en": "Verify your email so password recovery can "
+                          "reach you.",
+            "message_ar": "أكّد بريدك عشان استرجاع كلمة السر يوصلك.",
+        })
+    if any(risk["level"] == "high" for risk in active_risks):
+        recommendations.append({
+            "code": "review_high_risk_sessions",
+            "message_en": "Review high-risk sessions and revoke any "
+                          "device you do not recognise.",
+            "message_ar": "راجع الجلسات عالية المخاطر والغي أي جهاز "
+                          "متعرفوش.",
+        })
+    if len(active_risks) > 5:
+        recommendations.append({
+            "code": "many_active_sessions",
+            "message_en": "You have many active sessions; sign out "
+                          "devices you no longer use.",
+            "message_ar": "عندك جلسات نشطة كتير؛ اقفل الأجهزة اللي مش "
+                          "بتستخدمها.",
+        })
+    if not recommendations:
+        recommendations.append({
+            "code": "looks_good",
+            "message_en": "No urgent account actions. Keep rotating "
+                          "vault keys on schedule.",
+            "message_ar": "مفيش إجراءات عاجلة للحساب. كمّل تدوير مفاتيح "
+                          "الخزنة في مواعيدها.",
+        })
+    created = user.created_at
+    if created is not None and created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    return {
+        "email_masked": mask_email(user.email),
+        "email_verified": bool(user.email_verified),
+        "account_age_days": max(0, (now - created).days) if created else 0,
+        "active_sessions": len(active_risks),
+        "total_sessions_shown": len(rows),
+        "high_risk_sessions": sum(1 for risk in active_risks
+                                  if risk["level"] == "high"),
+        "medium_risk_sessions": sum(1 for risk in active_risks
+                                    if risk["level"] == "medium"),
+        "password_policy": password_policy(),
+        "recommendations": recommendations,
+    }
 
 
 @router.delete("/auth/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -362,10 +473,14 @@ def password_reset_request(payload: PasswordResetRequest, db: Session = Depends(
 
 @router.post("/auth/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT)
 def password_reset_confirm(payload: PasswordResetConfirm, db: Session = Depends(get_db)):
+    # Check strength before consuming the single-use token, so a weak
+    # choice does not burn the reset link.
+    enforce_password_policy(payload.new_password)
     row = _consume_account_token(db, payload.token, "password_reset")
     user = db.get(User, row.user_id)
     if user is None or not user.is_active:
         raise HTTPException(status_code=400, detail="This link is invalid or already used.")
+    enforce_password_policy(payload.new_password, user.email)
     user.password_hash = hash_password(payload.new_password)
     # Changing the password signs out every existing session.
     user.token_version = int(user.token_version or 0) + 1

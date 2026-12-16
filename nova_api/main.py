@@ -1,3 +1,5 @@
+import time
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Request
@@ -29,8 +31,28 @@ async def lifespan(app: FastAPI):
     initialize_database()
     yield
 
-app = FastAPI(title=settings.app_name, version="0.5.0",
+OPENAPI_TAGS = [
+    {"name": "system", "description": "Health, readiness and service information."},
+    {"name": "authentication", "description": "Accounts, sessions and recovery."},
+    {"name": "AI chat", "description": "Conversations with long-term memory context."},
+    {"name": "tasks", "description": "Task intake, planning and worker execution."},
+    {"name": "planning", "description": "Multi-agent plan previews and risk scoring."},
+    {"name": "approvals", "description": "Human approvals and the audit trail."},
+    {"name": "vault", "description": "Encrypted provider secrets, metadata only."},
+    {"name": "tools", "description": "Permissioned tool registry."},
+    {"name": "sandbox", "description": "Restricted code sandbox."},
+    {"name": "memory", "description": "Long-term memory search and summary."},
+    {"name": "dispatch", "description": "Multi-agent dispatch tracking."},
+    {"name": "browser", "description": "Approval-gated read-only page fetching."},
+    {"name": "notifications", "description": "In-app notifications."},
+    {"name": "preferences", "description": "Per-user settings."},
+    {"name": "metrics", "description": "Runtime and workspace metrics."},
+    {"name": "data", "description": "Export and import of the owner's data."},
+]
+
+app = FastAPI(title=settings.app_name, version="0.6.0",
               description="NOVA task planning, persistent accounts, approvals, encrypted secrets, and AI chat API",
+              openapi_tags=OPENAPI_TAGS,
               lifespan=lifespan)
 
 @app.middleware("http")
@@ -43,8 +65,14 @@ async def security_headers(request: Request, call_next):
             too_big = True
         if too_big:
             return JSONResponse(status_code=413, content={"detail": "Request body too large."})
+    started = time.monotonic()
     response = await call_next(request)
-    record_request(request.method, response.status_code)
+    duration_ms = (time.monotonic() - started) * 1000
+    record_request(request.method, response.status_code,
+                   duration_ms=duration_ms)
+    response.headers["X-Request-ID"] = (
+        request.headers.get("x-request-id") or uuid.uuid4().hex)[:64]
+    response.headers["X-Response-Time-Ms"] = f"{duration_ms:.1f}"
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self' 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
@@ -91,3 +119,22 @@ def manifest():
 @app.get("/", include_in_schema=False)
 def dashboard():
     return FileResponse(WEB_DIR / "index.html")
+
+
+@app.get("/api-info", include_in_schema=False)
+def api_info():
+    """Public service summary: capabilities and counts, never secrets."""
+    from nova_api.services.tools import tool_stats
+
+    stats = tool_stats()
+    return {
+        "service": settings.app_name,
+        "version": app.version,
+        "environment": settings.environment,
+        "tools": stats["total"],
+        "tool_categories": [entry["category"] for entry in stats["categories"]],
+        "approval_gated_tools": stats["requires_approval"],
+        "docs": "/docs",
+        "health": "/health",
+        "ready": "/ready",
+    }

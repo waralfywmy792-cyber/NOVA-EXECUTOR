@@ -20,6 +20,7 @@ This is still a planning preview: nothing here executes an external action.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
 
@@ -335,6 +336,12 @@ def plan(instruction: str) -> dict:
                     "timeout_seconds": definition.timeout_seconds,
                     "capabilities": list(definition.capabilities),
                     "acceptance_criteria": list(spec["criteria"]),
+                    "goal": f"{phase_spec['title']}: {spec['title']}",
+                    "goal_ar": f"{phase_spec['title_ar']}: {spec['title_ar']}",
+                    "inputs": list(definition.inputs),
+                    "outputs": list(definition.outputs),
+                    "retry_policy": definition.retry_policy(),
+                    "max_attempts": definition.max_attempts,
                 })
             phases.append({
                 "id": phase_id,
@@ -400,6 +407,8 @@ def plan(instruction: str) -> dict:
         criteria.append(
             "No approval-gated step completes without explicit human approval.")
 
+    metrics = _plan_metrics(steps, phases, approvals)
+
     parallel_groups = [{
         "group": phase["parallel_group"],
         "phase": phase["id"],
@@ -422,10 +431,109 @@ def plan(instruction: str) -> dict:
         "approvals": approvals,
         "sensitive_hits": sorted(set(sensitive)),
         "acceptance_criteria": criteria,
+        "metrics": metrics,
+        "fingerprint": plan_fingerprint(instruction),
         "summary": " → ".join(
             f"{phase['title']} ({', '.join(phase['agents'])})"
             for phase in phases),
     }
+
+
+
+def plan_fingerprint(instruction: str) -> str:
+    """Stable hash of the normalized instruction (dedupe/cache key).
+
+    Arabic diacritics, letter folding and case are normalized away, so
+    trivially retyped versions of the same request share a fingerprint.
+    """
+    normalized = " ".join(_tokens(instruction or ""))
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16]
+
+
+def _critical_path(steps: list[dict]) -> tuple[list[int], int]:
+    """Longest dependency chain and its summed timeout budget.
+
+    Steps are emitted in dependency order, so a single forward pass can
+    extend the best chain ending at each dependency.
+    """
+    best: dict[int, tuple[list[int], int]] = {}
+    overall: tuple[list[int], int] = ([], 0)
+    for step in steps:
+        index = step["index"]
+        budget = int(step.get("timeout_seconds") or 0)
+        candidates = [best[dep] for dep in step.get("depends_on") or []
+                      if dep in best]
+        if candidates:
+            chain, total = max(candidates, key=lambda item: item[1])
+            best[index] = (chain + [index], total + budget)
+        else:
+            best[index] = ([index], budget)
+        if best[index][1] > overall[1]:
+            overall = best[index]
+    return overall
+
+
+def _plan_metrics(steps, phases, approvals) -> dict:
+    chain, chain_seconds = _critical_path(steps)
+    risk_counts: dict[str, int] = {}
+    for step in steps:
+        level = step.get("risk_level") or "low"
+        risk_counts[level] = risk_counts.get(level, 0) + 1
+    widths = [len(phase.get("steps") or []) for phase in phases]
+    return {
+        "step_count": len(steps),
+        "phase_count": len(phases),
+        "agent_count": len({step["agent"] for step in steps}),
+        "parallel_phase_count": sum(
+            1 for phase in phases if phase.get("parallel")),
+        "max_parallel_width": max(widths, default=0),
+        "approval_step_count": len(
+            [a for a in approvals if a.get("step_index") is not None]),
+        "risk_counts": risk_counts,
+        "critical_path": chain,
+        "critical_path_timeout_seconds": chain_seconds,
+        "total_timeout_budget_seconds": sum(
+            int(step.get("timeout_seconds") or 0) for step in steps),
+        "worst_case_seconds": sum(
+            int((step.get("retry_policy") or {}).get(
+                "worst_case_seconds", step.get("timeout_seconds") or 0))
+            for step in steps),
+    }
+
+
+def plan_metrics(result: dict) -> dict:
+    """Metrics for an existing plan dict (recomputed, never trusted)."""
+    return _plan_metrics(result.get("steps") or [],
+                         result.get("phases") or [],
+                         result.get("approvals") or [])
+
+
+def explain_plan(result: dict) -> list[str]:
+    """Human-readable (Arabic-first) walkthrough of a plan's phases."""
+    lines = []
+    for phase in result.get("phases") or []:
+        agents = "، ".join(phase.get("agents") or [])
+        mode = "بالتوازي" if phase.get("parallel") else "بالتسلسل"
+        gate = " — يحتاج موافقة بشرية" if phase.get("requires_approval") else ""
+        lines.append(
+            f"{phase.get('index', 0) + 1}. {phase.get('title_ar') or phase.get('title')}"
+            f" ({agents}) {mode}{gate}")
+    metrics = plan_metrics(result)
+    lines.append(
+        f"الإجمالي: {metrics['step_count']} خطوة في "
+        f"{metrics['phase_count']} مرحلة، مستوى المخاطرة "
+        f"{result.get('risk_level', 'low')}.")
+    if result.get("requires_approval"):
+        lines.append("لن تكتمل أي خطوة محمية بدون موافقة صريحة منك.")
+    return lines
+
+
+def ready_step_indices(result: dict, completed) -> list[int]:
+    """Steps whose dependencies are all in ``completed`` and not done yet."""
+    done = {int(index) for index in completed}
+    return [step["index"] for step in result.get("steps") or []
+            if step["index"] not in done
+            and all(dep in done for dep in step.get("depends_on") or [])]
 
 
 def validate_plan(result: dict) -> list[str]:
@@ -462,4 +570,52 @@ def validate_plan(result: dict) -> list[str]:
     phase_ids = [phase.get("id") for phase in result.get("phases") or []]
     if len(phase_ids) != len(set(phase_ids)):
         errors.append("duplicate phase ids")
+    # Phases must reference real steps, exactly once across the plan.
+    phased: list[int] = []
+    for phase in result.get("phases") or []:
+        for index in phase.get("steps") or []:
+            if index not in known:
+                errors.append(f"phase {phase.get('id')}: missing step {index}")
+            phased.append(index)
+        phase_agents = [steps[i].get("agent")
+                        for i in phase.get("steps") or [] if i in known
+                        and i < len(steps)]
+        if phase.get("agents") is not None and \
+                list(phase["agents"]) != phase_agents:
+            errors.append(f"phase {phase.get('id')}: agents do not match steps")
+    if steps and sorted(phased) != sorted(known):
+        errors.append("phases do not cover every step exactly once")
+    # Roster must be the steps' agents in first-appearance order.
+    roster = []
+    for step in steps:
+        if step.get("agent") not in roster:
+            roster.append(step.get("agent"))
+    declared = [agent.get("key") for agent in result.get("agents") or []]
+    if declared and declared != roster:
+        errors.append("agent roster does not match step agents")
+    # Approvals must point at real, approval-gated steps (or be plan-wide).
+    for approval in result.get("approvals") or []:
+        index = approval.get("step_index")
+        if index is None:
+            continue
+        if index not in known:
+            errors.append(f"approval references missing step {index}")
+        elif not steps[index].get("requires_approval"):
+            errors.append(f"approval for step {index} which is not gated")
+    if result.get("requires_approval") and not result.get("approvals"):
+        errors.append("requires_approval set but no approvals listed")
+    # Parallel groups may only contain parallel-safe agents.
+    for group, members in groups.items():
+        for member in members:
+            definition = AGENT_BY_KEY.get(member.get("agent"))
+            if definition is not None and not definition.parallel_safe:
+                errors.append(
+                    f"parallel group {group}: {member['agent']} "
+                    "is not parallel-safe")
+    # Declared risk must cover every step's risk.
+    if steps and result.get("risk_level"):
+        needed = max_risk(step.get("risk_level") or "low" for step in steps)
+        from nova_api.agents.definitions import risk_rank
+        if risk_rank(result["risk_level"]) < risk_rank(needed):
+            errors.append("plan risk_level is below a step risk_level")
     return errors
