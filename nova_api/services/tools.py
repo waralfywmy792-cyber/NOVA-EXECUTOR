@@ -290,6 +290,17 @@ def _http_get(args: dict) -> dict:
     return result
 
 
+def _browser_fetch(args: dict) -> dict:
+    from nova_api.services.browser import BrowserError, fetch_page
+    url = str(args.get("url", "")).strip()
+    if not url:
+        raise ToolError("url is required")
+    try:
+        return fetch_page(url)
+    except BrowserError as exc:
+        raise ToolError(str(exc)) from exc
+
+
 TOOLS: dict[str, Tool] = {
     tool.name: tool
     for tool in [
@@ -317,6 +328,7 @@ TOOLS: dict[str, Tool] = {
         Tool("random_token", "Generate a secure random token", "tools.security", "low", False, _random_token),
         Tool("number_stats", "Statistics for a list of numbers", "tools.data", "low", False, _number_stats),
         Tool("http_get", "Fetch an allowlisted HTTPS URL (approval required)", "tools.integration.http_get", "high", True, _http_get),
+        Tool("browser_fetch", "Read an approved public page: title, text, links (approval required)", "tools.browser.fetch", "high", True, _browser_fetch),
     ]
 }
 

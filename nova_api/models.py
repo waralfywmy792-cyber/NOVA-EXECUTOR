@@ -41,6 +41,11 @@ class Task(Base):
     result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    priority: Mapped[int] = mapped_column(default=0, nullable=False, server_default="0", index=True)
+    attempts: Mapped[int] = mapped_column(default=0, nullable=False, server_default="0")
+    progress: Mapped[int] = mapped_column(default=0, nullable=False, server_default="0")
+    stage: Mapped[str] = mapped_column(String(40), default="", nullable=False, server_default="")
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     user: Mapped[User] = relationship(back_populates="tasks")
 
 class Approval(Base):

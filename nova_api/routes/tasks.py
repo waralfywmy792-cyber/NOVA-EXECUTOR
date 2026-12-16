@@ -31,8 +31,11 @@ def _task_response(task: Task) -> TaskResponse:
         status=TaskStatus(task.status), message=messages.get(task.status,"Task status updated."),
         created_at=task.created_at, risk=task.risk_level,
         requires_human_approval=task.requires_approval,
-        progress=int(runtime.get("progress", 0)),
-        attempt=int(runtime.get("attempt", 0)),
+        progress=int(task.progress or runtime.get("progress", 0)),
+        attempt=int(task.attempts or runtime.get("attempt", 0)),
+        priority=int(task.priority or 0),
+        stage=task.stage or str(runtime.get("stage", "")),
+        available_at=task.available_at,
         result=task.result,
     )
 
@@ -46,6 +49,7 @@ def create_task(payload: TaskCreate, user: User = Depends(current_user), db: Ses
         risk_level=decision.risk.value,
         requires_approval=bool(allowed and decision.requires_human),
         plan=plan(payload.instruction),
+        priority=payload.priority,
     )
     db.add(task)
     db.flush()

@@ -13,6 +13,12 @@ NOVA EXECUTOR is an in-development, human-controlled AI task platform. It is not
 - Three-stage model-backed NOVA analysis pipeline (BRAIN, selected specialist, SHADOW) with persisted results.
 - Per-user encrypted provider-key storage through NOVA VAULT. Secret values are never returned by API responses.
 - Docker images for web/API and worker, Railway configuration, and GitHub Actions tests.
+- Login throttling, logout-all, session/device management, password reset and email verification (delivery needs a configured email provider).
+- NOVA VAULT rotation and revocation; revoked keys stop being used immediately.
+- Tool Registry with per-tool permissions/risk; high-risk tools need human approval and run exactly once.
+- Isolated sandbox for safe Python snippets, long-term per-user memory, and multi-agent dispatch with step tracking.
+- Read-only browser agent: approved, allowlisted HTTPS pages only, returning title/text/links. See docs/API.md.
+- Stronger worker queue: priorities, exponential retry backoff in the database, staged progress, cancellation, stale recovery.
 
 ## Local setup
 Requires Python 3.11+.
@@ -36,6 +42,8 @@ Requires Python 3.11+.
 - POST /v1/chat accepts the latest user message and an optional conversation_id. Chat history is persisted per user.
 - GET /v1/conversations lists saved chats; GET /v1/conversations/{id}/messages reads one; DELETE removes one.
 - POST /v1/vault/secrets stores an encrypted provider key; GET lists metadata only; DELETE removes it.
+- Full endpoint reference: docs/API.md (also /docs in the running app).
+- Browser agent: set NOVA_INTEGRATION_ALLOWED_HOSTS, then POST /v1/browser/fetch creates an approval; approve and execute once.
 
 ## Deployment notes
 Deploy the web/API service with railway.json and Dockerfile. Create a second Railway service from the same repository/branch and select railway.worker.json (Dockerfile.worker). Both services must share the same NOVA_DATABASE_URL and private secrets. Keep a persistent volume if using SQLite; PostgreSQL is recommended for multiple services.

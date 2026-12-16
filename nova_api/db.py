@@ -60,6 +60,21 @@ def initialize_database() -> None:
                     conn.execute(text(
                         f"ALTER TABLE nova_approvals ADD COLUMN {name} {ddl}"
                     ))
+    if inspector.has_table("nova_tasks"):
+        columns = {c["name"] for c in inspector.get_columns("nova_tasks")}
+        upgrades = {
+            "priority": "INTEGER NOT NULL DEFAULT 0",
+            "attempts": "INTEGER NOT NULL DEFAULT 0",
+            "progress": "INTEGER NOT NULL DEFAULT 0",
+            "stage": "VARCHAR(40) NOT NULL DEFAULT ''",
+            "available_at": "TIMESTAMP WITH TIME ZONE",
+        }
+        for name, ddl in upgrades.items():
+            if name not in columns:
+                with engine.begin() as conn:
+                    conn.execute(text(
+                        f"ALTER TABLE nova_tasks ADD COLUMN {name} {ddl}"
+                    ))
     if inspector.has_table("nova_vault_secrets"):
         columns = {c["name"] for c in inspector.get_columns("nova_vault_secrets")}
         upgrades = {

@@ -15,6 +15,7 @@ class TaskStatus(StrEnum):
 
 class TaskCreate(BaseModel):
     instruction: str = Field(min_length=1, max_length=4000)
+    priority: int = Field(default=0, ge=-10, le=10)
 
 class TaskResponse(BaseModel):
     id: UUID = Field(default_factory=uuid4)
@@ -26,4 +27,7 @@ class TaskResponse(BaseModel):
     requires_human_approval: bool = False
     progress: int = Field(default=0, ge=0, le=100)
     attempt: int = Field(default=0, ge=0)
+    priority: int = 0
+    stage: str = ""
+    available_at: datetime | None = None
     result: dict | None = None

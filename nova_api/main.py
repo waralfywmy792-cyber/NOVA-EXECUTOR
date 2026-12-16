@@ -17,6 +17,7 @@ from nova_api.routes.tools import router as tools_router
 from nova_api.routes.sandbox import router as sandbox_router
 from nova_api.routes.memory import router as memory_router
 from nova_api.routes.dispatch import router as dispatch_router
+from nova_api.routes.browser import router as browser_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -63,6 +64,7 @@ app.include_router(tools_router, prefix="/v1", tags=["tools"])
 app.include_router(sandbox_router, prefix="/v1", tags=["sandbox"])
 app.include_router(memory_router, prefix="/v1", tags=["memory"])
 app.include_router(dispatch_router, prefix="/v1", tags=["dispatch"])
+app.include_router(browser_router, prefix="/v1", tags=["browser"])
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 app.mount("/web", StaticFiles(directory=WEB_DIR), name="web")
