@@ -17,6 +17,15 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: python -m compileall -q nova_api
       - run: pytest -q
+      - name: Validate web JavaScript
+        run: |
+          node --check web/app.js
+          node --check web/service-worker.js
+      - name: Validate deployment manifests
+        run: |
+          python -m json.tool railway.json > /dev/null
+          python -m json.tool railway.worker.json > /dev/null
+          python -m json.tool web/manifest.webmanifest > /dev/null
       - name: Build API container
         run: docker build -t nova-api:test .
       - name: Build background worker container
