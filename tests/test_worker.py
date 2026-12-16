@@ -1,10 +1,12 @@
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
+
 import pytest
 from fastapi.testclient import TestClient
-from nova_api.main import app
+
 from nova_api.config import settings
-from nova_api.db import initialize_database, SessionLocal
+from nova_api.db import SessionLocal, initialize_database
+from nova_api.main import app
 from nova_api.models import Task
 from nova_api.worker import process_next_task, recover_stale_tasks
 
@@ -88,8 +90,12 @@ from types import SimpleNamespace
 from nova_api.models import Approval
 from nova_api.services.llm import AIProviderError, AIProviderNotConfigured
 from nova_api.worker import (
-    classify_failure, effective_priority, queue_snapshot,
-    retry_delay_seconds, retry_schedule, should_retry,
+    classify_failure,
+    effective_priority,
+    queue_snapshot,
+    retry_delay_seconds,
+    retry_schedule,
+    should_retry,
 )
 
 
@@ -107,10 +113,19 @@ def test_retry_policy_backoff_jitter_and_classification():
     assert should_retry(1) is True
     assert should_retry(settings.worker_max_attempts) is False
     assert should_retry(1, retryable=False) is False
-    assert classify_failure(AIProviderError("boom")) == {
-        "kind": "provider_error", "retryable": True}
+    # The provider layer's own retryable flag is honoured: a generic
+    # error is not retried blindly, a rate limit is.
+    generic = classify_failure(AIProviderError("boom"))
+    assert generic["kind"] == "provider_error"
+    assert generic["retryable"] is False
+    from nova_api.services.llm import AIProviderRateLimitError
+    limited = classify_failure(
+        AIProviderRateLimitError("slow down", retry_after=120))
+    assert limited["retryable"] is True
+    assert limited["category"] == "rate_limit"
     assert classify_failure(AIProviderNotConfigured("x"))["retryable"] is False
     assert classify_failure(ValueError("bug"))["kind"] == "internal_error"
+    assert classify_failure(TimeoutError())["retryable"] is True
 
 
 def test_effective_priority_ages_waiting_tasks_with_cap():
@@ -260,3 +275,210 @@ def test_approvals_filters_summary_expiry_and_audit_summary():
     # Only the stranger's own registration event; none of the owner's.
     assert "approval" not in stranger_summary["by_prefix"]
     assert stranger_summary["tasks_touched"] == 0
+
+
+
+def test_retry_after_is_a_floor_for_backoff():
+    from nova_api.services.llm import AIProviderRateLimitError
+    from nova_api.worker import retry_delay_for_failure
+
+    error = AIProviderRateLimitError("slow down", retry_after=120)
+    assert retry_delay_for_failure(1, error, "task-9") >= 120
+    huge = AIProviderRateLimitError("slow down", retry_after=999_999)
+    assert retry_delay_for_failure(1, huge, "task-9") == \
+        settings.worker_retry_max_seconds
+
+
+def test_worker_health_preview_and_failure_summary():
+    from nova_api.worker import (
+        failure_summary,
+        preview_claim_order,
+        worker_health,
+    )
+
+    health = worker_health()
+    assert health["status"] in ("ok", "degraded")
+    assert health["config"]["max_attempts"] == settings.worker_max_attempts
+    assert "oldest_scheduled_age_seconds" in health["queue"]
+    assert "scheduled_by_priority" in health["queue"]
+    preview = preview_claim_order(limit=5)
+    assert isinstance(preview, list) and len(preview) <= 5
+    for entry in preview:
+        assert entry["effective_priority"] >= entry["priority"]
+    summary = failure_summary(hours=24)
+    assert summary["window_hours"] == 24
+    assert summary["completed"] >= 0 and isinstance(
+        summary["by_reason"], dict)
+
+
+def test_recover_stale_dry_run_changes_nothing():
+    registration = client.post("/v1/auth/register", json={
+        "email": f"{uuid4().hex}@example.com",
+        "password": "NOVA-worker-test-password!"})
+    user_id = registration.json()["user_id"]
+    stale_time = datetime.now(timezone.utc) - timedelta(
+        minutes=settings.worker_stale_minutes + 5)
+    with SessionLocal() as db:
+        task = Task(user_id=user_id, instruction="Dry run stale task",
+                    status="running", started_at=stale_time, plan={})
+        db.add(task)
+        db.commit()
+        task_id = task.id
+    assert recover_stale_tasks(dry_run=True) >= 1
+    with SessionLocal() as db:
+        assert db.get(Task, task_id).status == "running"
+    assert recover_stale_tasks() >= 1
+    with SessionLocal() as db:
+        row = db.get(Task, task_id)
+        assert row.status == "scheduled"
+        row.status = "cancelled"  # keep the shared queue clean
+        db.commit()
+
+
+@pytest.mark.asyncio
+async def test_worker_notifies_owner_and_batch_processes(monkeypatch):
+    monkeypatch.setattr(settings, "ai_provider", "openai")
+    monkeypatch.setattr(settings, "ai_api_key", "test-server-key-for-worker")
+
+    async def fake_pipeline(instruction, api_key=None):
+        return {"pipeline": "batch-test",
+                "agents": [{"key": "brain", "output": "ok"}],
+                "external_actions_executed": False}
+    monkeypatch.setattr("nova_api.worker.run_agent_pipeline", fake_pipeline)
+    from nova_api.worker import drain_queue
+
+    headers = signed_in()
+    task = _create_task(headers, "Analyze a public document for batch")
+    assert client.post(f"/v1/tasks/{task['id']}/run",
+                       headers=headers).status_code == 202
+    result = await drain_queue(max_tasks=20, max_seconds=30)
+    assert result["processed"] >= 1
+    assert client.get(f"/v1/tasks/{task['id']}",
+                      headers=headers).json()["status"] == "completed"
+    notes = client.get("/v1/notifications?kind=task",
+                       headers=headers).json()
+    assert any(n["title"] == "Task completed"
+               for n in notes["notifications"])
+    assert result["stopped_reason"] in ("empty", "task_limit",
+                                         "time_limit")
+
+
+@pytest.mark.asyncio
+async def test_non_retryable_provider_error_fails_without_retry(monkeypatch):
+    monkeypatch.setattr(settings, "ai_provider", "openai")
+    monkeypatch.setattr(settings, "ai_api_key", "test-server-key-for-worker")
+    from nova_api.services.llm import AIProviderAuthError
+
+    async def failing_pipeline(instruction, api_key=None):
+        raise AIProviderAuthError("bad key")
+    monkeypatch.setattr("nova_api.worker.run_agent_pipeline",
+                        failing_pipeline)
+    headers = signed_in()
+    task = _create_task(headers, "Analyze a public document for auth fail")
+    assert client.post(f"/v1/tasks/{task['id']}/run",
+                       headers=headers).status_code == 202
+    for _ in range(20):
+        if not await process_next_task():
+            break
+        if client.get(f"/v1/tasks/{task['id']}",
+                      headers=headers).json()["status"] == "failed":
+            break
+    final = client.get(f"/v1/tasks/{task['id']}", headers=headers).json()
+    assert final["status"] == "failed"  # not rescheduled for retry
+    assert final["attempt"] == 1
+    notes = client.get("/v1/notifications?kind=task",
+                       headers=headers).json()
+    assert any(n["title"] == "Task failed" for n in notes["notifications"])
+
+
+def test_worker_retry_plan_queue_age_stuck_and_capacity():
+    from types import SimpleNamespace
+
+    from nova_api.worker import (
+        queue_age_report,
+        retry_plan_for_task,
+        stuck_task_report,
+        worker_capacity_report,
+    )
+
+    headers = signed_in()
+    task = client.post("/v1/tasks", headers=headers, json={
+        "instruction": "Analyze a public document for queue reports"}).json()
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        row = db.get(Task, task["id"])
+        row.status = "scheduled"
+        row.created_at = now - timedelta(days=2)
+        row.available_at = now + timedelta(minutes=30)
+        db.commit()
+        plan = retry_plan_for_task(row, now)
+        assert plan["status"] == "scheduled"
+        assert plan["ready_now"] is False
+        assert 1700 < plan["wait_seconds"] <= 1800
+        assert plan["attempts_left"] >= 1
+        ages = queue_age_report(db, now)
+        assert ages["scheduled"] >= 1
+        assert ages["age_buckets"]["over_1d"] >= 1
+        assert ages["waiting"] >= 1
+        # Mark it running long past the stale threshold.
+        row.status = "running"
+        row.started_at = now - timedelta(hours=3)
+        row.progress = 40
+        row.stage = "analysis"
+        db.commit()
+        stuck = stuck_task_report(db, now)
+        mine = [item for item in stuck["stuck"]
+                if item["task_id"] == task["id"]]
+        assert len(mine) == 1
+        assert mine[0]["running_seconds"] >= 3 * 3600 - 5
+        assert "instruction" not in str(stuck)
+        capacity = worker_capacity_report(db)
+        assert capacity["pressure"] in {
+            "idle", "light", "busy", "saturated"}
+        assert capacity["stale_running"] >= 1
+        row.status = "cancelled"
+        db.commit()
+    fake = SimpleNamespace(
+        id="x", status="failed", attempts=99, available_at=None,
+        created_at=now, priority=0)
+    exhausted = retry_plan_for_task(fake, now)
+    assert exhausted["attempts_left"] == 0
+    assert exhausted["will_retry_on_failure"] is False
+
+
+def test_task_schema_transitions_search_and_labels():
+    import pytest
+    from pydantic import ValidationError
+
+    from nova_api.schemas.tasks import (
+        TaskSearchQuery,
+        allowed_transitions,
+        progress_label,
+        task_age_bucket,
+        task_event_label,
+        transition_allowed,
+    )
+
+    assert transition_allowed("queued", "scheduled") is True
+    assert transition_allowed("completed", "queued") is False
+    assert transition_allowed("failed", "queued") is True
+    assert transition_allowed("cancelled", "queued") is False
+    assert transition_allowed("bogus", "queued") is False
+    assert allowed_transitions("completed") == []
+    assert "cancelled" in allowed_transitions("running")
+    assert [progress_label(value) for value in (0, 20, 50, 90, 100)] == [
+        "not_started", "starting", "in_progress", "almost_done", "done"]
+    assert task_age_bucket(0.5) == "fresh"
+    assert task_age_bucket(24 * 8) == "older"
+    assert task_age_bucket("junk") == "unknown"
+    assert task_event_label("task.note", arabic=True)
+    query = TaskSearchQuery(status="queued", risk="HIGH",
+                            search="  nova  ", limit=10)
+    assert query.risk == "high" and query.search == "nova"
+    assert query.active_filters() == ["status", "risk", "search"]
+    with pytest.raises(ValidationError):
+        TaskSearchQuery(risk="extreme")
+    with pytest.raises(ValidationError):
+        TaskSearchQuery(
+            created_after=datetime(2026, 1, 2, tzinfo=timezone.utc),
+            created_before=datetime(2026, 1, 1, tzinfo=timezone.utc))

@@ -1,9 +1,10 @@
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from nova_api.db import get_db
@@ -121,3 +122,196 @@ def session_risk(session: UserSession, *, user: User,
         email_verified=bool(user.email_verified),
         now=now,
     )
+
+
+# ---------------------------------------------------------------------------
+# Richer auth context for routes that need more than the user row: which
+# device session made the call, when the token expires, and whether the
+# account is verified.  The raw token never leaves this layer; only a
+# short fingerprint prefix is exposed for support/diagnostics.
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class AuthContext:
+    user: User
+    session: UserSession | None
+    token_fingerprint_prefix: str
+    token_expires_at: datetime | None
+    token_version: int
+
+    @property
+    def user_id(self) -> str:
+        return str(self.user.id)
+
+    @property
+    def email_verified(self) -> bool:
+        return bool(self.user.email_verified)
+
+    @property
+    def has_device_session(self) -> bool:
+        return self.session is not None
+
+    def public(self) -> dict:
+        """Metadata-only view, safe to return to the account owner."""
+        return {
+            "user_id": self.user_id,
+            "email_verified": self.email_verified,
+            "has_device_session": self.has_device_session,
+            "device": (self.session.device_label
+                       if self.session is not None else None),
+            "token_fingerprint_prefix": self.token_fingerprint_prefix,
+            "token_expires_at": (
+                self.token_expires_at.isoformat()
+                if self.token_expires_at is not None else None),
+            "token_version": self.token_version,
+        }
+
+
+def _claims_or_none(
+        credentials: HTTPAuthorizationCredentials | None) -> dict | None:
+    if credentials is None or credentials.scheme.casefold() != "bearer":
+        return None
+    try:
+        return read_access_token_claims(credentials.credentials)
+    except HTTPException:
+        return None
+
+
+def auth_context(
+    user: User = Depends(current_user),
+    credentials: Annotated[HTTPAuthorizationCredentials | None,
+                           Depends(bearer)] = None,
+    db: Session = Depends(get_db),
+) -> AuthContext:
+    """The authenticated user plus their device session and token timing."""
+    claims = _claims_or_none(credentials) or {}
+    session = None
+    jti = claims.get("jti")
+    if jti:
+        session = db.scalar(select(UserSession).where(
+            UserSession.jti == str(jti), UserSession.user_id == user.id))
+    expires_at = None
+    if isinstance(claims.get("exp"), int):
+        expires_at = datetime.fromtimestamp(claims["exp"], tz=timezone.utc)
+    fingerprint = ""
+    if credentials is not None:
+        fingerprint = access_token_fingerprint(credentials.credentials)[:12]
+    return AuthContext(
+        user=user, session=session,
+        token_fingerprint_prefix=fingerprint,
+        token_expires_at=expires_at,
+        token_version=int(claims.get("ver", 0) or 0),
+    )
+
+
+def optional_current_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None,
+                           Depends(bearer)] = None,
+    db: Session = Depends(get_db),
+) -> User | None:
+    """The signed-in user, or None for anonymous/invalid credentials.
+
+    For endpoints that personalise when possible but must not fail for
+    signed-out callers.  A revoked or stale token is anonymous here, not
+    an error, and never resolves to a different account.
+    """
+    if credentials is None:
+        return None
+    try:
+        return current_user(credentials, db)
+    except HTTPException:
+        return None
+
+
+def require_active_user(user: User = Depends(current_user)) -> User:
+    """Explicit active-account guard for sensitive owner actions."""
+    if not user.is_active:
+        raise HTTPException(status_code=403,
+                            detail="This account is disabled.")
+    return user
+
+
+def require_verified_context(
+        context: AuthContext = Depends(auth_context)) -> AuthContext:
+    """Auth context that additionally demands a verified email."""
+    if not context.email_verified:
+        raise HTTPException(
+            status_code=403,
+            detail="Verify your email before using this feature.")
+    return context
+
+
+def own_session_or_404(db: Session, user: User,
+                       session_id: str) -> UserSession:
+    """One of the caller's own sessions; foreign ids look nonexistent."""
+    session = db.scalar(select(UserSession).where(
+        UserSession.id == str(session_id),
+        UserSession.user_id == user.id))
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found.")
+    return session
+
+
+def session_counts(db: Session, user: User,
+                   now: datetime | None = None) -> dict:
+    """Total/active/revoked/expired session counts for the owner only."""
+    moment = _utc(now or datetime.now(timezone.utc))
+    rows = db.scalars(select(UserSession).where(
+        UserSession.user_id == user.id)).all()
+    active = [row for row in rows if session_is_usable(row, moment)]
+    revoked = [row for row in rows if row.revoked_at is not None]
+    expired = [row for row in rows
+               if row.revoked_at is None and not session_is_usable(row, moment)]
+    return {
+        "total": len(rows),
+        "active": len(active),
+        "revoked": len(revoked),
+        "expired": len(expired),
+        "devices": len({row.device_label for row in active}),
+        "newest_active_at": (
+            max(_utc(row.created_at) for row in active).isoformat()
+            if active else None),
+    }
+
+
+def stale_sessions(db: Session, user: User, *, idle_days: int = 30,
+                   keep_session_id: str | None = None,
+                   now: datetime | None = None) -> list[UserSession]:
+    """Own unrevoked sessions idle at least ``idle_days`` (never current)."""
+    days = max(1, min(365, int(idle_days)))
+    moment = _utc(now or datetime.now(timezone.utc))
+    cutoff = moment - timedelta(days=days)
+    rows = db.scalars(select(UserSession).where(
+        UserSession.user_id == user.id,
+        UserSession.revoked_at.is_(None))).all()
+    return [row for row in rows
+            if str(row.id) != str(keep_session_id)
+            and _utc(row.last_seen_at) <= cutoff]
+
+
+def revoke_stale_sessions(db: Session, user: User, *, idle_days: int = 30,
+                          keep_session_id: str | None = None,
+                          now: datetime | None = None) -> int:
+    """Revoke the caller's idle sessions; returns how many were closed.
+
+    The session making the request is preserved by id, and other users'
+    sessions are unreachable because every query is owner-scoped.
+    """
+    moment = _utc(now or datetime.now(timezone.utc))
+    rows = stale_sessions(db, user, idle_days=idle_days,
+                          keep_session_id=keep_session_id, now=moment)
+    for row in rows:
+        row.revoked_at = moment
+    if rows:
+        db.commit()
+    return len(rows)
+
+
+def active_session_total(db: Session, user: User) -> int:
+    """Cheap SQL count of unrevoked, unexpired sessions for the owner."""
+    now = datetime.now(timezone.utc)
+    return db.scalar(select(func.count(UserSession.id)).where(
+        UserSession.user_id == user.id,
+        UserSession.revoked_at.is_(None),
+        UserSession.expires_at > now)) or 0

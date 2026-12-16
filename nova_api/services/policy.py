@@ -12,15 +12,72 @@ import copy
 import json
 import math
 import re
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
-DANGEROUS_INTENT_MARKERS = ("delete all", "wipe database", "steal credentials", "bypass authentication", "deploy malware")
+DANGEROUS_INTENT_MARKERS = (
+    "delete all", "wipe database", "drop database", "steal credentials",
+    "steal passwords", "bypass authentication", "bypass login",
+    "deploy malware", "install malware", "exfiltrate credentials",
+    "اسرق كلمات السر", "تجاوز تسجيل الدخول", "امسح قاعدة البيانات",
+    "احذف كل شيء", "انشر برمجيات خبيثة",
+)
+
+# Characters attackers hide inside a blocked phrase so a naive substring
+# check misses it: zero-width joiners/spaces, soft hyphens, Arabic vowel
+# marks (tashkeel) and tatweel stretching.
+_INVISIBLE = dict.fromkeys(
+    map(ord, "\u200b\u200c\u200d\u2060\ufeff\u00ad"), None)
+_ARABIC_MARKS = re.compile(r"[\u064b-\u0652\u0670\u0640]")
+_LEET = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s",
+                       "7": "t", "@": "a", "$": "s"})
+_SPACED_LETTERS = re.compile(r"\b(?:[a-z] ){3,}[a-z]\b")
+
+
+def normalize_instruction(instruction: str) -> str:
+    """Fold an instruction to the shape policy matching actually sees.
+
+    NFKC folds look-alike/full-width characters, invisible and Arabic
+    diacritic marks are dropped, whitespace collapses, spaced-out
+    letters (``d e l e t e``) rejoin, and leetspeak inside a word
+    (``d3l3t3``) folds back to letters. Pure digits are left alone so
+    numbers in an honest instruction are not mangled.
+    """
+    if not isinstance(instruction, str):
+        return ""
+    text = unicodedata.normalize("NFKC", instruction)
+    text = text.translate(_INVISIBLE)
+    text = _ARABIC_MARKS.sub("", text).casefold()
+    text = re.sub(r"\s+", " ", text).strip()
+    text = _SPACED_LETTERS.sub(
+        lambda match: match.group(0).replace(" ", ""), text)
+    folded = []
+    for token in text.split(" "):
+        if any(char.isalpha() for char in token) and \
+                any(char in "013457@$٠١٣" for char in token):
+            token = token.translate(_LEET)
+        folded.append(token)
+    return " ".join(folded)
+
+
+def explain_policy_decision(instruction: str) -> dict:
+    """Why an instruction is allowed or refused, without echoing it back
+    beyond the matched policy markers themselves."""
+    normalized = normalize_instruction(instruction)
+    matched = [marker for marker in DANGEROUS_INTENT_MARKERS
+               if marker in normalized]
+    return {
+        "allowed": not matched,
+        "matched_markers": matched,
+        "obfuscation_folded": normalized != (instruction or "").casefold().strip(),
+        "normalized_length": len(normalized),
+    }
+
 
 def is_allowed_request(instruction: str) -> bool:
-    normalized = instruction.casefold()
-    return not any(marker in normalized for marker in DANGEROUS_INTENT_MARKERS)
+    return explain_policy_decision(instruction)["allowed"]
 
 
 # --------------------------------------------------------------------------
@@ -589,7 +646,7 @@ def assess_instruction_risk(instruction: str) -> dict:
     oversight a plan needs. Critical terms are refused outright by
     is_allowed_request; high terms need explicit approval.
     """
-    text = (instruction or "").casefold()
+    text = normalize_instruction(instruction or "")
     matched: dict[str, list[str]] = {}
     level = "low"
     for candidate in ("medium", "high", "critical"):
@@ -604,3 +661,126 @@ def assess_instruction_risk(instruction: str) -> dict:
         "requires_approval": level in {"high", "critical"},
         "matched_terms": matched,
     }
+
+
+# --------------------------------------------------------------------------
+# Secret redaction for audit details, approval payloads and logs. Anything
+# that reaches a stored or returned record passes through here first, so a
+# tool argument or instruction that happens to carry a credential does
+# not become a second copy of that credential.
+# --------------------------------------------------------------------------
+
+_SENSITIVE_KEY = re.compile(
+    r"(password|passwd|secret|token|api[_-]?key|authorization|credential"
+    r"|private[_-]?key|access[_-]?key|session|cookie)", re.IGNORECASE)
+_SECRET_PATTERNS = (
+    # Provider-style keys and bearer credentials.
+    (re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{8,}"), "sk-***"),
+    (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{8,}"), "gh*_***"),
+    (re.compile(r"\bAKIA[A-Z0-9]{12,}"), "AKIA***"),
+    (re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{8,}"), "xox*-***"),
+    (re.compile(r"\bAIza[A-Za-z0-9_-]{10,}"), "AIza***"),
+    (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}"), "Bearer ***"),
+    # key=value / key: value pairs, and URL query credentials.
+    (re.compile(r"(?i)\b(password|passwd|secret|token|api[_-]?key)"
+                r"(\s*[:=]\s*)\S+"), r"\1\2***"),
+    (re.compile(r"(?i)([?&](?:token|key|secret|password|api_key)=)[^&\s]+"),
+     r"\1***"),
+    # Credentials embedded in a URL authority: scheme://user:pass@host
+    (re.compile(r"(://[^/@:\s]+):[^/@\s]+@"), r"\1:***@"),
+    # A JWT-shaped triple is a credential wherever it appears.
+    (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"
+                r"\.[A-Za-z0-9_-]{8,}"), "eyJ***.***.***"),
+)
+
+
+def redact_secret_text(text: str) -> str:
+    """Mask credential-shaped substrings; ordinary text passes through."""
+    if not isinstance(text, str):
+        return text
+    redacted = text
+    for pattern, replacement in _SECRET_PATTERNS:
+        redacted = pattern.sub(replacement, redacted)
+    return redacted
+
+
+def redact_sensitive(value, *, _depth: int = 0):
+    """Deep-copy a JSON-like value with secrets masked.
+
+    Dict values under a sensitive key name are replaced wholesale;
+    strings anywhere else are pattern-redacted. Depth and breadth are
+    bounded so a hostile payload cannot make redaction itself expensive.
+    """
+    if _depth > 12:
+        return "***"
+    if isinstance(value, dict):
+        result = {}
+        for key, item in list(value.items())[:200]:
+            name = str(key)[:120]
+            if _SENSITIVE_KEY.search(name):
+                result[name] = "***"
+            else:
+                result[name] = redact_sensitive(item, _depth=_depth + 1)
+        return result
+    if isinstance(value, (list, tuple)):
+        return [redact_sensitive(item, _depth=_depth + 1)
+                for item in list(value)[:200]]
+    if isinstance(value, str):
+        return redact_secret_text(value)
+    return value
+
+
+# --------------------------------------------------------------------------
+# Stored tool-argument shape: an approval may sit in the database for an
+# hour, so what finally executes is re-validated, not trusted as stored.
+# --------------------------------------------------------------------------
+
+MAX_ARG_KEYS = 50
+MAX_ARG_KEY_CHARS = 80
+MAX_ARG_STRING_CHARS = 20_000
+MAX_ARG_DEPTH = 10
+MAX_ARG_ITEMS = 1_000
+
+
+def validate_tool_args_shape(args) -> dict:
+    """Bound a tool-argument object; raise ToolError on anything absurd.
+
+    Returns the same mapping on success so callers can chain it.
+    """
+    if not isinstance(args, dict):
+        raise ToolError("tool arguments must be an object")
+    if len(args) > MAX_ARG_KEYS:
+        raise ToolError(f"tool arguments have too many keys "
+                        f"(max {MAX_ARG_KEYS})")
+    stack = [(args, 0)]
+    seen = 0
+    while stack:
+        item, depth = stack.pop()
+        seen += 1
+        if seen > MAX_ARG_ITEMS:
+            raise ToolError("tool arguments have too many items")
+        if depth > MAX_ARG_DEPTH:
+            raise ToolError("tool arguments are nested too deeply")
+        if isinstance(item, dict):
+            for key, child in item.items():
+                if not isinstance(key, str) or not key or \
+                        len(key) > MAX_ARG_KEY_CHARS:
+                    raise ToolError("tool argument keys must be short "
+                                    "non-empty strings")
+                if any(ord(char) < 32 for char in key):
+                    raise ToolError("tool argument keys must not contain "
+                                    "control characters")
+                stack.append((child, depth + 1))
+        elif isinstance(item, list):
+            stack.extend((child, depth + 1) for child in item)
+        elif isinstance(item, str):
+            if len(item) > MAX_ARG_STRING_CHARS:
+                raise ToolError("a tool argument string is too large "
+                                f"(max {MAX_ARG_STRING_CHARS} characters)")
+        elif isinstance(item, float):
+            if not math.isfinite(item):
+                raise ToolError("tool argument numbers must be finite")
+        elif item is not None and not isinstance(item, (int, bool)):
+            raise ToolError("unsupported tool argument type: "
+                            f"{type(item).__name__}")
+    return args

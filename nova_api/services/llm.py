@@ -50,19 +50,14 @@ class AIProviderError(RuntimeError):
 
 class AIProviderAuthError(AIProviderError):
     category = "auth"
-
 class AIProviderRateLimitError(AIProviderError):
     category, retryable = "rate_limit", True
-
 class AIProviderTimeoutError(AIProviderError):
     category, retryable = "timeout", True
-
 class AIProviderUnavailableError(AIProviderError):
     category, retryable = "unavailable", True
-
 class AIProviderBadRequestError(AIProviderError):
     category = "bad_request"
-
 class AIProviderResponseError(AIProviderError):
     category = "malformed_response"
 
@@ -97,7 +92,8 @@ def provider_status(*, user_key_present: bool = False) -> dict:
 
 _STATUS_CATEGORIES = {
     400: ("bad_request", False, AIProviderBadRequestError),
-    401: ("auth", False, AIProviderAuthError), 402: ("quota", False, AIProviderError),
+    401: ("auth", False, AIProviderAuthError),
+    402: ("quota", False, AIProviderError),
     403: ("auth", False, AIProviderAuthError),
     404: ("model_not_found", False, AIProviderBadRequestError),
     408: ("timeout", True, AIProviderTimeoutError),
@@ -145,9 +141,11 @@ def provider_error_for_status(status_code: int, headers=None) -> AIProviderError
         except AttributeError:
             retry_after = None
     hints = {"auth": "the provider rejected the configured credential",
-             "rate_limit": "the provider rate limit was reached", "quota": "the provider account quota or billing limit was reached",
+             "rate_limit": "the provider rate limit was reached",
+             "quota": "the provider account quota or billing limit was reached",
              "model_not_found": "the configured model was not found",
-             "request_too_large": "the request was too large for the provider", "timeout": "the provider timed out",
+             "request_too_large": "the request was too large for the provider",
+             "timeout": "the provider timed out",
              "unavailable": "the provider is temporarily unavailable",
              "bad_request": "the provider rejected the request"}
     hint = hints.get(category, "the provider request failed")
@@ -535,12 +533,7 @@ from nova_api.services.policy import (
     _text,
 )
 
-# --------------------------------------------------------------------------
-# Arabic and general text tools (language surface).
-# Handlers are pure functions over bounded, validated input; the
-# registry in nova_api.services.tools wires them to permissions.
-# --------------------------------------------------------------------------
-
+# Arabic and general text tools: pure handlers over bounded input.
 
 _DIACRITICS = re.compile(r"[\u064b-\u065f\u0670\u06d6-\u06ed]")
 _TATWEEL = "\u0640"
@@ -548,7 +541,6 @@ _ARABIC_INDIC = "٠١٢٣٤٥٦٧٨٩"
 _EASTERN_ARABIC = "۰۱۲۳۴۵۶۷۸۹"
 _TO_WESTERN = str.maketrans({**{c: str(i) for i, c in enumerate(_ARABIC_INDIC)},
                              **{c: str(i) for i, c in enumerate(_EASTERN_ARABIC)}})
-
 
 def _arabic_normalize(args: dict) -> dict:
     text = unicodedata.normalize("NFC", _text(args))
@@ -566,7 +558,6 @@ def _arabic_normalize(args: dict) -> dict:
         text = re.sub(r"\s+", " ", text).strip()
     return {"text": text}
 
-
 def _arabic_strip_diacritics(args: dict) -> dict:
     text = _text(args)
     diacritics = len(_DIACRITICS.findall(text))
@@ -578,7 +569,6 @@ def _arabic_strip_diacritics(args: dict) -> dict:
         tatweel = 0
     return {"text": cleaned, "removed_diacritics": diacritics,
             "removed_tatweel": tatweel}
-
 
 def _arabic_digits_convert(args: dict) -> dict:
     text = _text(args)
@@ -597,7 +587,6 @@ def _arabic_digits_convert(args: dict) -> dict:
     return {"text": text.translate(table), "converted_digits": converted,
             "direction": direction}
 
-
 def _extract_hashtags_mentions(args: dict) -> dict:
     text = _text(args)
     hashtags = re.findall(r"(?<![\w#])#([\w\u0600-\u06ff][\w\u0600-\u06ff-]*)",
@@ -611,10 +600,8 @@ def _extract_hashtags_mentions(args: dict) -> dict:
     return {"hashtags": hashtags[:100], "mentions": mentions[:100],
             "hashtag_count": len(hashtags), "mention_count": len(mentions)}
 
-
 _ABBREVIATIONS = ("mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st",
                   "e.g", "i.e", "etc", "د", "م", "أ")
-
 
 def _split_sentence_text(text: str) -> list[str]:
     protected = text
@@ -639,13 +626,11 @@ def _split_sentence_text(text: str) -> list[str]:
             sentences.append(part)
     return sentences
 
-
 def _split_sentences(args: dict) -> dict:
     sentences = _split_sentence_text(_text(args))
     if len(sentences) > 500:
         raise ToolError("too many sentences (max 500)")
     return {"sentences": sentences, "count": len(sentences)}
-
 
 def _reading_time(args: dict) -> dict:
     text = _text(args)
@@ -662,18 +647,15 @@ def _reading_time(args: dict) -> dict:
             "minutes": _clean(seconds / 60),
             "formatted": f"{seconds // 60}:{seconds % 60:02d}"}
 
-
 def _lines(args: dict) -> list[str]:
     lines = _text(args).splitlines()
     if len(lines) > MAX_LINES:
         raise ToolError(f"too many lines (max {MAX_LINES})")
     return lines
 
-
 def _natural_key(line: str):
     return [int(part) if part.isdigit() else part.lower()
             for part in re.split(r"(\d+)", line)]
-
 
 def _sort_lines(args: dict) -> dict:
     lines = _lines(args)
@@ -689,7 +671,6 @@ def _sort_lines(args: dict) -> dict:
         key = str.lower
     ordered = sorted(lines, key=key, reverse=_boolean(args, "reverse", False))
     return {"text": "\n".join(ordered), "lines": ordered, "count": len(ordered)}
-
 
 def _dedupe_lines(args: dict) -> dict:
     lines = _lines(args)
@@ -709,11 +690,9 @@ def _dedupe_lines(args: dict) -> dict:
     return {"text": "\n".join(kept), "lines": kept, "count": len(kept),
             "removed": len(lines) - len(kept)}
 
-
 def _word_set(text: str) -> set[str]:
     normalized = _arabic_normalize({"text": text})["text"].lower()
     return set(re.findall(r"[^\W_]+", normalized, flags=re.UNICODE))
-
 
 def _text_similarity(args: dict) -> dict:
     first = _text(args, "text", max_chars=5_000)
@@ -727,7 +706,6 @@ def _text_similarity(args: dict) -> dict:
             "only_first": sorted(words_a - words_b)[:100],
             "only_second": sorted(words_b - words_a)[:100]}
 
-
 def _count_occurrences(args: dict) -> dict:
     text = _text(args, allow_empty=True)
     needle = _text(args, "needle", max_chars=500)
@@ -739,7 +717,6 @@ def _count_occurrences(args: dict) -> dict:
     else:
         count = text.count(needle)
     return {"count": count}
-
 
 def _replace_text(args: dict) -> dict:
     text = _text(args, allow_empty=True)
@@ -753,7 +730,6 @@ def _replace_text(args: dict) -> dict:
         raise ToolError("resulting text is too large")
     return {"text": result, "replaced": replaced}
 
-
 def _extract_numbers(args: dict) -> dict:
     text = _text(args).translate(_TO_WESTERN) \
         .replace("٫", ".").replace("٬", ",")
@@ -766,7 +742,6 @@ def _extract_numbers(args: dict) -> dict:
         cleaned = item.replace(",", "")
         numbers.append(float(cleaned) if "." in cleaned else int(cleaned))
     return {"numbers": numbers, "count": len(numbers)}
-
 
 def _case_convert(args: dict) -> dict:
     text = _text(args, max_chars=5_000)
@@ -792,3 +767,34 @@ def _case_convert(args: dict) -> dict:
         result = {"upper": str.upper, "lower": str.lower, "title": str.title,
                   "capitalize": str.capitalize, "swap": str.swapcase}[mode](text)
     return {"text": result, "mode": mode}
+_EXTRA_STOPWORDS = frozenset(("a", "an", "the", "is", "are", "was", "were",
+    "be", "to", "of", "in", "on", "at", "it", "as", "by", "or", "if", "so",
+    "we", "you", "i", "كان", "كانت", "يكون", "عند", "لدى", "بين", "غير", "أي"))
+
+def _extract_keywords(args: dict) -> dict:
+    """Rank keywords/phrases by frequency (Arabic normalised first)."""
+    text = _arabic_normalize({"text": _text(args)})["text"].casefold()
+    limit = _integer(args, "limit", default=10, minimum=1, maximum=50)
+    min_length = _integer(args, "min_length", default=3, minimum=2, maximum=20)
+    words = [word for word in re.findall(r"[^\W_]+", text, flags=re.UNICODE)
+             if len(word) >= min_length and not word.isdigit()
+             and word not in _SUMMARY_STOPWORDS | _EXTRA_STOPWORDS]
+    if not words:
+        raise ToolError("no keywords found in text")
+    counts = {word: words.count(word) for word in dict.fromkeys(words)}
+    ranked = sorted(counts.items(), key=lambda item: (
+        -(item[1] * (1 + len(item[0]) / 20)), item[0]))
+    phrases: dict[str, int] = {}
+    for first, second in zip(words, words[1:]):
+        phrase = f"{first} {second}"
+        phrases[phrase] = phrases.get(phrase, 0) + 1
+    top_phrases = [{"phrase": phrase, "count": count} for phrase, count in
+                   sorted(phrases.items(), key=lambda item: (-item[1], item[0]))
+                   if count > 1][:limit]
+    return {"keywords": [{"word": word, "count": count,
+                          "score": _clean(count * (1 + len(word) / 20)),
+                          "percent": _clean(count * 100 / len(words))}
+                         for word, count in ranked[:limit]],
+            "phrases": top_phrases, "total_words": len(words),
+            "unique_words": len(counts),
+            "vocabulary_richness": _clean(len(counts) / len(words))}

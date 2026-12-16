@@ -13,32 +13,69 @@ from fastapi import HTTPException, status
 
 from nova_api.config import settings
 
+# scrypt on an unbounded input is a CPU denial-of-service lever, so both
+# hashing and verification refuse absurd lengths before doing any work.
+MAX_PASSWORD_BYTES = 1024
+
 
 def hash_password(password: str) -> str:
+    if not isinstance(password, str) or \
+            len(password.encode("utf-8")) > MAX_PASSWORD_BYTES:
+        raise ValueError("Password is too long to hash safely.")
     salt = secrets.token_bytes(16)
     digest = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1)
     return "scrypt$" + _b64(salt) + "$" + _b64(digest)
 
 def verify_password(password: str, stored: str) -> bool:
     try:
+        if not isinstance(password, str) or not isinstance(stored, str):
+            return False
+        if len(password.encode("utf-8")) > MAX_PASSWORD_BYTES:
+            return False
         algorithm, salt_text, digest_text = stored.split("$", 2)
         if algorithm != "scrypt":
             return False
-        actual = hashlib.scrypt(password.encode("utf-8"), salt=_unb64(salt_text), n=2**14, r=8, p=1)
-        return hmac.compare_digest(actual, _unb64(digest_text))
-    except (ValueError, TypeError):
+        salt, expected = _unb64(salt_text), _unb64(digest_text)
+        # A stored row with a tiny salt or truncated digest is corrupt or
+        # tampered with; never let it verify, however it was produced.
+        if len(salt) < 16 or len(expected) != 64:
+            return False
+        actual = hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**14, r=8, p=1)
+        return hmac.compare_digest(actual, expected)
+    except (ValueError, TypeError, AttributeError):
         return False
+
+
 
 def _b64(value: bytes) -> str:
     return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
 
 def _unb64(value: str) -> bytes:
+    if not isinstance(value, str) or not value or \
+            re.fullmatch(r"[A-Za-z0-9_-]+", value) is None:
+        raise ValueError("invalid base64url segment")
     return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
 def _secret() -> bytes:
     if not settings.auth_secret or len(settings.auth_secret) < 32:
         raise HTTPException(status_code=503, detail="Authentication is not configured: set a random NOVA_AUTH_SECRET of at least 32 characters.")
     return settings.auth_secret.encode("utf-8")
+
+# A real scrypt hash of a random throwaway password, computed once. Login
+# verifies against it when the account does not exist, so "no such user"
+# costs the same time as "wrong password" and cannot be told apart by
+# timing the response (account enumeration).
+_DUMMY_HASH = hash_password(secrets.token_urlsafe(32))
+
+
+def verify_password_or_dummy(password: str, stored: str | None) -> bool:
+    """Verify, spending equal scrypt time when there is no stored hash."""
+    if not stored:
+        verify_password(password if isinstance(password, str) else "",
+                        _DUMMY_HASH)
+        return False
+    return verify_password(password, stored)
+
 
 def create_access_token_with_jti(user_id: str, token_version: int = 0) -> tuple[str, str, int, int]:
     now = int(time.time())
@@ -54,23 +91,68 @@ def create_access_token_with_jti(user_id: str, token_version: int = 0) -> tuple[
 def create_access_token(user_id: str, token_version: int = 0) -> str:
     return create_access_token_with_jti(user_id, token_version)[0]
 
+MAX_TOKEN_CHARS = 4096
+# Even a correctly signed token may not claim an absurd lifetime: a
+# leaked signing path or a misconfigured issuer must not mint a token
+# that outlives every revocation habit the account has.
+MAX_TOKEN_LIFETIME_SECONDS = 30 * 24 * 3600
+
+
+def _int_claim(claims: dict, name: str) -> int:
+    value = claims.get(name)
+    # bool is an int subclass; True is not a timestamp or a version.
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"claim {name} must be an integer")
+    return value
+
+
 def read_access_token_claims(token: str) -> dict:
     try:
+        if not isinstance(token, str) or not token or \
+                len(token) > MAX_TOKEN_CHARS or token.strip() != token:
+            raise ValueError("token shape")
         header, payload, signature = token.split(".")
+        if not header or not payload or not signature:
+            raise ValueError("empty segment")
         unsigned = header + "." + payload
         expected = _b64(hmac.new(_secret(), unsigned.encode(), hashlib.sha256).digest())
         if not hmac.compare_digest(signature, expected):
             raise ValueError("signature")
+        # The algorithm is pinned: a header asking for anything else
+        # (none, RS256 confusion, a different typ) is refused even
+        # though the signature already covers the header bytes.
+        header_claims = json.loads(_unb64(header))
+        if not isinstance(header_claims, dict) or \
+                header_claims.get("alg") != "HS256" or \
+                header_claims.get("typ") != "JWT" or \
+                set(header_claims) != {"alg", "typ"}:
+            raise ValueError("header")
         claims = json.loads(_unb64(payload))
+        if not isinstance(claims, dict):
+            raise ValueError("claims shape")
+        subject = claims.get("sub")
+        if not isinstance(subject, str) or not subject or \
+                len(subject) > 128:
+            raise ValueError("subject")
+        jti = claims.get("jti")
+        if jti is not None and (not isinstance(jti, str) or
+                                re.fullmatch(r"[0-9a-f]{32}", jti) is None):
+            raise ValueError("jti")
+        if "ver" in claims and _int_claim(claims, "ver") < 0:
+            raise ValueError("version")
+        issued = _int_claim(claims, "iat")
+        expires = _int_claim(claims, "exp")
         now = int(time.time())
-        if int(claims["exp"]) <= now or not claims.get("sub"):
+        if expires <= now:
             raise ValueError("expired")
         # Reject tokens minted implausibly far in the future (clock abuse
         # or a forged payload); 60s of skew covers honest clock drift.
-        if int(claims.get("iat", now)) > now + 60:
+        if issued > now + 60:
             raise ValueError("issued in the future")
-        if int(claims["exp"]) <= int(claims.get("iat", 0)):
+        if expires <= issued:
             raise ValueError("expiry before issue")
+        if expires - issued > MAX_TOKEN_LIFETIME_SECONDS:
+            raise ValueError("lifetime too long")
         return claims
     except HTTPException:
         raise
@@ -440,3 +522,106 @@ def assess_session_risk(*, created_at: datetime, expires_at: datetime,
             "expires_in_hours": round(
                 max(0.0, (expires - moment).total_seconds() / 3600), 1),
             "reasons": reasons}
+
+
+# ---------------------------------------------------------------------------
+# Login throttling and account-token state: pure decisions the routes
+# apply to database counts, so the exact lockout behaviour is testable
+# without seeding rows.
+# ---------------------------------------------------------------------------
+
+def login_throttle_decision(*, account_failures: int, ip_failures: int,
+                            max_failures: int, lockout_minutes: int) -> dict:
+    """Whether this sign-in attempt may proceed, and why not.
+
+    Two counters guard two attacks: failures for one account from one
+    address (password guessing) and failures from one address across
+    accounts (credential stuffing, capped at 4x). The retry delay grows
+    with how far past the cap the caller already is, so hammering a
+    locked door keeps pushing its own reopening back.
+    """
+    account_cap = max(1, int(max_failures))
+    ip_cap = account_cap * 4
+    account_over = max(0, int(account_failures) - account_cap)
+    ip_over = max(0, int(ip_failures) - ip_cap)
+    blocked = account_failures >= account_cap or ip_failures >= ip_cap
+    over = max(account_over, ip_over)
+    retry_after = 0
+    if blocked:
+        retry_after = int(lockout_minutes) * 60 * (1 + min(over, 8))
+    reason = None
+    if blocked:
+        reason = ("account" if account_failures >= account_cap
+                  else "network")
+    return {
+        "blocked": blocked,
+        "reason": reason,
+        "retry_after_seconds": retry_after,
+        "account_failures": int(account_failures),
+        "ip_failures": int(ip_failures),
+        "account_cap": account_cap,
+        "ip_cap": ip_cap,
+        "attempts_left": max(0, account_cap - int(account_failures)),
+    }
+
+
+def account_token_state(*, used_at: datetime | None,
+                        expires_at: datetime,
+                        now: datetime | None = None) -> str:
+    """``usable`` / ``used`` / ``expired`` for a reset/verify token.
+
+    Used wins over expired: a consumed link must never look merely old,
+    because the response wording for a replayed link differs.
+    """
+    if used_at is not None:
+        return "used"
+    moment = _as_utc(now or datetime.now(timezone.utc))
+    if _as_utc(expires_at) <= moment:
+        return "expired"
+    return "usable"
+
+
+def normalize_email(email: str) -> str:
+    """The one canonical form accounts are stored and looked up by."""
+    return (email or "").strip().casefold()
+
+
+def describe_access_token(token: str) -> dict:
+    """Safe, non-reversible description of the caller's own token.
+
+    Only a fingerprint prefix and timing metadata: enough for a user to
+    tell two sessions apart in support, useless to anyone who sees it.
+    """
+    claims = read_access_token_claims(token)
+    now = int(time.time())
+    return {
+        "fingerprint_prefix": access_token_fingerprint(token)[:12],
+        "session_ref": str(claims.get("jti", ""))[:8] or None,
+        "issued_at": datetime.fromtimestamp(
+            claims["iat"], tz=timezone.utc).isoformat(),
+        "expires_at": datetime.fromtimestamp(
+            claims["exp"], tz=timezone.utc).isoformat(),
+        "expires_in_seconds": max(0, claims["exp"] - now),
+        "token_version": int(claims.get("ver", 0)),
+    }
+
+
+def summarize_session_risks(risks: list[dict]) -> dict:
+    """Roll per-session risk dicts into one account-level posture."""
+    active = [risk for risk in risks if risk.get("active")]
+    levels = {"low": 0, "medium": 0, "high": 0, "inactive": 0}
+    for risk in risks:
+        level = risk.get("level", "low")
+        if level in levels:
+            levels[level] += 1
+    worst = max((risk.get("score", 0) for risk in active), default=0)
+    posture = ("attention" if levels["high"] else
+               "watch" if levels["medium"] else "healthy")
+    return {
+        "total": len(risks),
+        "active": len(active),
+        "inactive": len(risks) - len(active),
+        "by_level": levels,
+        "worst_active_score": worst,
+        "posture": posture,
+    }

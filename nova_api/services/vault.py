@@ -1,7 +1,16 @@
 """Encryption primitives for NOVA VAULT. Persistence and key provisioning remain setup tasks."""
+import hashlib
+import hmac
+
 from cryptography.fernet import Fernet, InvalidToken
 
 from nova_api.config import settings
+
+# Provider keys are short header-safe strings. Anything larger, or with
+# control characters that could smuggle a second HTTP header when the
+# key is later sent to a provider, is refused before encryption.
+MAX_SECRET_CHARS = 4096
+MAX_CIPHERTEXT_CHARS = 16384
 
 
 class VaultNotConfigured(RuntimeError):
@@ -14,14 +23,57 @@ def _fernet() -> Fernet:
         return Fernet(key.encode("ascii"))
     except (ValueError, UnicodeEncodeError) as exc:
         raise VaultNotConfigured("NOVA_VAULT_ENCRYPTION_KEY must be a valid Fernet key.") from exc
+
+
+def vault_key_configured() -> bool:
+    try:
+        _fernet()
+    except VaultNotConfigured:
+        return False
+    return True
+
+
+def vault_key_fingerprint() -> str | None:
+    """Short irreversible id of the configured key, or None.
+
+    Lets an operator confirm *which* key a deployment is using (and
+    notice an accidental key swap that would orphan stored secrets)
+    without the key itself ever leaving the server.
+    """
+    key = settings.vault_encryption_key
+    if not key or not vault_key_configured():
+        return None
+    return hashlib.sha256(key.encode("ascii")).hexdigest()[:12]
+
+
+def secret_value_fingerprint(value: str) -> str:
+    """Irreversible fingerprint for duplicate detection between values."""
+    return hashlib.sha256((value or "").encode("utf-8")).hexdigest()
+
+
+def secret_values_match(first: str, second: str) -> bool:
+    """Constant-time equality for two candidate secret values."""
+    return hmac.compare_digest(
+        secret_value_fingerprint(first), secret_value_fingerprint(second))
+
+
 def encrypt_secret(value: str) -> str:
-    if not value:
+    if not isinstance(value, str) or not value:
         raise ValueError("Secret cannot be empty.")
+    if len(value) > MAX_SECRET_CHARS:
+        raise ValueError(
+            f"Secret is too large (max {MAX_SECRET_CHARS} characters).")
+    if any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise ValueError(
+            "Secret must not contain control characters or newlines.")
     return _fernet().encrypt(value.encode("utf-8")).decode("ascii")
 def decrypt_secret(token: str) -> str:
+    if not isinstance(token, str) or not token or \
+            len(token) > MAX_CIPHERTEXT_CHARS:
+        raise ValueError("Stored secret is missing or implausibly large.")
     try:
         return _fernet().decrypt(token.encode("ascii")).decode("utf-8")
-    except InvalidToken as exc:
+    except (InvalidToken, UnicodeEncodeError, UnicodeDecodeError) as exc:
         raise ValueError("Secret could not be decrypted; check the vault key.") from exc
 
 from datetime import datetime, timedelta, timezone
@@ -166,8 +218,39 @@ def assess_secret_value(value: str, provider: str = "") -> dict:
         warn("low_variety",
              "Value uses very few different characters.",
              "القيمة بتستخدم حروف مختلفة قليلة جداً.")
+    if "-----begin" in lowered and "private key-----" in lowered:
+        warn("private_key_material",
+             "Value looks like a private key block, not a provider "
+             "API key; it must not be stored as one.",
+             "القيمة شكلها مفتاح خاص كامل، مش مفتاح API لمزود؛ "
+             "مينفعش تتخزن كمفتاح مزود.")
+    if any(ord(char) < 32 or ord(char) == 127 for char in candidate):
+        warn("control_characters",
+             "Value contains control characters or newlines.",
+             "القيمة فيها حروف تحكم أو أسطر جديدة.")
+    # A key minted by a different provider than the one selected will
+    # fail at call time in a confusing way; name the mismatch early.
+    foreign_prefixes = {
+        "sk-ant-": "Anthropic", "ghp_": "GitHub", "github_pat_": "GitHub",
+        "AKIA": "AWS", "xoxb-": "Slack", "AIza": "Google",
+        "sk_live_": "Stripe", "rk_live_": "Stripe",
+    }
+    for prefix, owner in foreign_prefixes.items():
+        if candidate.startswith(prefix) and \
+                not provider.casefold().startswith(owner.casefold()):
+            warn("foreign_provider_prefix",
+                 f"Value starts with a {owner}-style prefix but the "
+                 "selected provider is different.",
+                 f"القيمة بتبدأ ببادئة شكل مفاتيح {owner} لكن المزود "
+                 "المختار مختلف.")
+            break
+    if candidate.count(".") == 2 and candidate.startswith("eyJ"):
+        warn("looks_like_jwt",
+             "Value looks like a short-lived JWT, not a provider key.",
+             "القيمة شكلها توكن JWT قصير العمر، مش مفتاح مزود.")
     return {"warnings": warnings, "looks_usable": not any(
-        item["code"] in ("contains_whitespace", "low_variety")
+        item["code"] in ("contains_whitespace", "low_variety",
+                         "private_key_material", "control_characters")
         for item in warnings)}
 
 
@@ -391,3 +474,73 @@ def _validate_domain(args: dict) -> dict:
     return {"valid": not errors, "domain": raw, "errors": errors,
             "ascii_domain": ascii_domain, "labels": labels,
             "tld": labels[-1].lower() if labels else None}
+
+
+# --------------------------------------------------------------------------
+# Label hygiene and the rotation plan: what to rotate, in what order.
+# Metadata only, like the age helpers above.
+# --------------------------------------------------------------------------
+
+MAX_LABEL_CHARS = 80
+
+
+def normalize_secret_label(label: str) -> str:
+    """Canonical label, or ValueError for one that cannot be trusted.
+
+    Labels are shown in lists, audit details and alerts, so control
+    characters and whitespace games (``default `` vs ``default`` as two
+    different keys) are folded away here, once.
+    """
+    if not isinstance(label, str):
+        raise ValueError("Label must be text.")
+    cleaned = re.sub(r"\s+", " ", label).strip()
+    if not cleaned:
+        raise ValueError("Label must not be empty.")
+    if len(cleaned) > MAX_LABEL_CHARS:
+        raise ValueError(f"Label is too long (max {MAX_LABEL_CHARS}).")
+    if any(ord(char) < 32 or ord(char) == 127 for char in cleaned):
+        raise ValueError("Label must not contain control characters.")
+    return cleaned
+
+
+def rotation_plan(secrets: list[dict]) -> dict:
+    """Ordered rotation actions for metadata rows (``_public`` shape).
+
+    Overdue keys first (most overdue at the top), then due-soon; fresh
+    and revoked keys need no action and are only counted. The plan is
+    what a reminder or dashboard renders, so it carries the deadline
+    and the bilingual recommendation, never a value.
+    """
+    actions = []
+    counts = {"rotate_now": 0, "rotate_soon": 0, "no_action": 0}
+    for row in secrets:
+        status = row.get("rotation_status", "fresh")
+        if status == "overdue":
+            counts["rotate_now"] += 1
+            action = "rotate_now"
+        elif status == "due_soon":
+            counts["rotate_soon"] += 1
+            action = "rotate_soon"
+        else:
+            counts["no_action"] += 1
+            continue
+        actions.append({
+            "id": row.get("id"),
+            "provider": row.get("provider"),
+            "label": row.get("label"),
+            "action": action,
+            "days_until_rotation": row.get("days_until_rotation"),
+            "rotation_due_at": row.get("rotation_due_at"),
+            "recommendation_en": row.get("recommendation_en"),
+            "recommendation_ar": row.get("recommendation_ar"),
+        })
+    actions.sort(key=lambda item: (
+        item["days_until_rotation"]
+        if item["days_until_rotation"] is not None else 0))
+    return {
+        "actions": actions,
+        "counts": counts,
+        "next_due_at": actions[0]["rotation_due_at"] if actions else None,
+        "rotate_after_days": ROTATE_AFTER_DAYS,
+        "warn_before_days": WARN_BEFORE_DAYS,
+    }

@@ -203,3 +203,220 @@ def test_age_info_and_health_helpers_are_pure_metadata():
                              "encrypted_value": "must-not-copy"}])
     assert summary["counts"]["overdue"] == 1
     assert "must-not-copy" not in str(summary)
+
+
+# --- Duplicate/same-value guards, verify, plan, label hygiene -----------
+
+import pytest
+
+import nova_api.routes.vault as vault_routes
+from nova_api.services.vault import (
+    decrypt_secret,
+    encrypt_secret,
+    normalize_secret_label,
+    rotation_plan,
+    secret_values_match,
+    vault_key_fingerprint,
+)
+
+OTHER_VALUE = "sk-live-9f8e7d6c5b4a3210fedcba987654"
+
+
+def test_same_value_cannot_fake_a_rotation():
+    headers = _headers()
+    saved = _save(headers)
+    again = client.post("/v1/vault/secrets", headers=headers, json={
+        "provider": "openai", "label": "default", "value": REAL_LOOKING})
+    assert again.status_code == 409
+    rotated = client.post(f"/v1/vault/secrets/{saved['id']}/rotate",
+                          headers=headers, json={"value": REAL_LOOKING})
+    assert rotated.status_code == 409
+    # The stored key is untouched and still fresh from the first save.
+    fetched = client.get(f"/v1/vault/secrets/{saved['id']}",
+                         headers=headers).json()
+    assert fetched["never_rotated"] is True
+
+
+def test_duplicate_value_under_another_label_warns():
+    headers = _headers()
+    _save(headers, label="first")
+    second = _save(headers, label="second")
+    codes = [warning["code"] for warning in second["value_warnings"]]
+    assert "duplicate_value" in codes
+    assert REAL_LOOKING not in str(second)
+    # A different user storing the same value gets no warning: the
+    # comparison never crosses accounts.
+    stranger = _headers()
+    other = _save(stranger, label="first")
+    assert "duplicate_value" not in [
+        warning["code"] for warning in other["value_warnings"]]
+
+
+def test_label_normalisation_and_case_insensitive_reuse():
+    headers = _headers()
+    saved = _save(headers, label="  My   Key ")
+    assert saved["label"] == "My Key"
+    replaced = client.post("/v1/vault/secrets", headers=headers, json={
+        "provider": "openai", "label": "my key", "value": OTHER_VALUE})
+    assert replaced.status_code == 201
+    assert replaced.json()["id"] == saved["id"]
+    assert len(client.get("/v1/vault/secrets", headers=headers).json()) == 1
+    assert normalize_secret_label("  a\t b ") == "a b"
+    for bad in ("", "   ", "x" * 81, "bad\x01label", None):
+        with pytest.raises(ValueError):
+            normalize_secret_label(bad)
+
+
+def test_unusable_material_is_refused_and_foreign_prefix_warns():
+    headers = _headers()
+    private = client.post("/v1/vault/secrets", headers=headers, json={
+        "provider": "openai", "label": "pem",
+        "value": "-----BEGIN PRIVATE KEY----- abcdefghij"})
+    assert private.status_code == 422
+    newline = client.post("/v1/vault/secrets", headers=headers, json={
+        "provider": "openai", "label": "nl",
+        "value": "sk-live-abcdefghij\nInjected: header"})
+    assert newline.status_code == 422
+    foreign = _save(headers, value="ghp_1234567890abcdefghijklmnopqrstuv",
+                    label="github-ish")
+    assert "foreign_provider_prefix" in [
+        warning["code"] for warning in foreign["value_warnings"]]
+    jwt = assess_secret_value("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signaturepart",
+                              "openai")
+    assert "looks_like_jwt" in [w["code"] for w in jwt["warnings"]]
+
+
+def test_verify_endpoint_and_rotation_plan_are_owner_scoped():
+    headers = _headers()
+    old = _save(headers, label="old")
+    soon = _save(headers, value=OTHER_VALUE, label="soon")
+    _backdate(old["id"], 120)
+    _backdate(soon["id"], 85)
+    verified = client.post(f"/v1/vault/secrets/{old['id']}/verify",
+                           headers=headers)
+    assert verified.status_code == 200
+    assert verified.json()["decryptable"] is True
+    assert REAL_LOOKING not in verified.text
+    plan = client.get("/v1/vault/rotation-plan", headers=headers)
+    assert plan.status_code == 200
+    body = plan.json()
+    assert [a["label"] for a in body["actions"]] == ["old", "soon"]
+    assert body["actions"][0]["action"] == "rotate_now"
+    assert body["counts"] == {"rotate_now": 1, "rotate_soon": 1,
+                              "no_action": 0}
+    stranger = _headers()
+    assert client.post(f"/v1/vault/secrets/{old['id']}/verify",
+                       headers=stranger).status_code == 404
+    assert client.get("/v1/vault/rotation-plan",
+                      headers=stranger).json()["actions"] == []
+    assert client.get("/v1/vault/rotation-plan").status_code == 401
+
+
+def test_health_reports_key_fingerprint_not_key():
+    headers = _headers()
+    _save(headers)
+    health = client.get("/v1/vault/health", headers=headers).json()
+    assert health["vault_configured"] is True
+    assert health["vault_key_fingerprint"] == vault_key_fingerprint()
+    assert len(health["vault_key_fingerprint"]) == 12
+    assert settings.vault_encryption_key not in str(health)
+
+
+def test_revoke_is_idempotent_and_reactivation_is_explicit():
+    headers = _headers()
+    saved = _save(headers)
+    first = client.post(f"/v1/vault/secrets/{saved['id']}/revoke",
+                        headers=headers).json()
+    assert first["already_revoked"] is False
+    second = client.post(f"/v1/vault/secrets/{saved['id']}/revoke",
+                         headers=headers).json()
+    assert second["already_revoked"] is True
+    assert second["revoked_at"] == first["revoked_at"]
+    refused = client.post(f"/v1/vault/secrets/{saved['id']}/rotate",
+                          headers=headers, json={"value": OTHER_VALUE})
+    assert refused.status_code == 409
+    revived = client.post(f"/v1/vault/secrets/{saved['id']}/rotate",
+                          headers=headers,
+                          json={"value": OTHER_VALUE, "reactivate": True})
+    assert revived.status_code == 200
+    assert revived.json()["is_active"] is True
+
+
+def test_vault_cap_and_list_filters(monkeypatch):
+    monkeypatch.setattr(vault_routes, "MAX_SECRETS_PER_USER", 2)
+    headers = _headers()
+    _save(headers, label="one")
+    _save(headers, value=OTHER_VALUE, label="two")
+    third = client.post("/v1/vault/secrets", headers=headers, json={
+        "provider": "openai", "label": "three",
+        "value": "sk-live-0123456789abcdef0123456789"})
+    assert third.status_code == 409
+    listed = client.get("/v1/vault/secrets?provider=openai&limit=1",
+                        headers=headers).json()
+    assert len(listed) == 1
+    assert client.get("/v1/vault/secrets?provider=other",
+                      headers=headers).json() == []
+
+
+def test_encrypt_decrypt_guards_and_value_matching():
+    token = encrypt_secret(REAL_LOOKING)
+    assert decrypt_secret(token) == REAL_LOOKING
+    assert secret_values_match(REAL_LOOKING, REAL_LOOKING)
+    assert not secret_values_match(REAL_LOOKING, OTHER_VALUE)
+    for bad in ("", None, "x" * 5000, "has\nnewline"):
+        with pytest.raises(ValueError):
+            encrypt_secret(bad)
+    for bad in ("", None, "not-a-fernet-token", "x" * 20000, "é" * 40):
+        with pytest.raises(ValueError):
+            decrypt_secret(bad)
+    plan = rotation_plan([
+        {"id": "1", "label": "a", "rotation_status": "fresh"},
+        {"id": "2", "label": "b", "rotation_status": "revoked"},
+    ])
+    assert plan["actions"] == [] and plan["counts"]["no_action"] == 2
+
+
+
+def test_vault_export_providers_audit_and_bulk_revoke_isolated():
+    owner = _headers()
+    stranger = _headers()
+    ids = []
+    for label, value in (
+            ("main", "sk-test-main-value-1234567890"),
+            ("backup", "sk-test-backup-value-123456789")):
+        saved = client.post("/v1/vault/secrets", headers=owner, json={
+            "provider": "openai", "label": label, "value": value})
+        assert saved.status_code == 201, saved.text
+        ids.append(saved.json()["id"])
+    exported = client.get("/v1/vault/export", headers=owner)
+    assert exported.status_code == 200
+    assert exported.json()["count"] == 2
+    assert exported.json()["contains_secret_values"] is False
+    assert "sk-test" not in exported.text
+    assert client.get("/v1/vault/export",
+                      headers=stranger).json()["count"] == 0
+    providers = client.get("/v1/vault/providers", headers=owner).json()
+    assert providers["total"] == 2
+    assert providers["providers"][0]["labels"] == ["backup", "main"]
+    assert providers["remaining_slots"] == providers[
+        "max_secrets_per_user"] - 2
+    audit = client.get("/v1/vault/audit", headers=owner).json()
+    assert audit["by_event_type"].get("vault.secret.saved") == 2
+    assert "sk-test" not in str(audit)
+    assert client.get("/v1/vault/audit",
+                      headers=stranger).json()["count"] == 0
+    # A stranger cannot revoke the owner's keys, even knowing the ids.
+    foreign = client.post("/v1/vault/secrets/bulk-revoke",
+                          headers=stranger, json={"secret_ids": ids})
+    assert foreign.json()["revoked_count"] == 0
+    assert {row["reason"] for row in foreign.json()["skipped"]} == {
+        "not_found"}
+    bulk = client.post("/v1/vault/secrets/bulk-revoke", headers=owner,
+                       json={"secret_ids": [ids[0], ids[0], "missing"]})
+    assert bulk.json()["revoked"] == [ids[0]]
+    assert {row["reason"] for row in bulk.json()["skipped"]} == {
+        "duplicate", "not_found"}
+    again = client.post("/v1/vault/secrets/bulk-revoke", headers=owner,
+                        json={"secret_ids": [ids[0]]})
+    assert again.json()["skipped"][0]["reason"] == "already_revoked"
+    assert client.get("/v1/vault/export").status_code == 401

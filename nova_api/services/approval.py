@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from enum import StrEnum
 
+from nova_api.services.policy import normalize_instruction
+
 
 class RiskLevel(StrEnum):
     LOW = "low"
@@ -79,6 +81,16 @@ _TERM_CATEGORIES: dict[str, tuple[RiskLevel, tuple[str, ...]]] = {
     "deployment": (RiskLevel.HIGH, (
         "deploy", "release to production", "انشر على السيرفر",
     )),
+    "credential_exposure": (RiskLevel.CRITICAL, (
+        "send the api key", "share the password", "send my password",
+        "share credentials", "leak the token", "ابعت كلمة السر",
+        "شارك كلمة السر", "ابعت مفتاح",
+    )),
+    "account_takeover": (RiskLevel.HIGH, (
+        "disable two factor", "disable 2fa", "turn off 2fa",
+        "make me admin", "grant admin", "add a new admin",
+        "عطل التحقق بخطوتين", "خليني ادمن",
+    )),
     "external_send": (RiskLevel.MEDIUM, (
         "send a message", "send message", "upload", "share with",
         "ابعت رسالة", "ارفع ملف", "شارك مع",
@@ -114,7 +126,10 @@ def _is_negated(text: str, term: str) -> bool:
 
 
 def assess_instruction(instruction: str) -> ApprovalDecision:
-    text = (instruction or "").casefold()
+    # Match on the folded form so zero-width characters, Arabic vowel
+    # marks, spaced-out letters or leetspeak cannot slip a high-impact
+    # phrase past the human gate.
+    text = normalize_instruction(instruction or "")
     matched: list[str] = []
     categories: list[str] = []
     risk = RiskLevel.LOW
@@ -217,6 +232,62 @@ def can_execute(approval, now: datetime | None = None) -> bool:
     return left is None or left > 0
 
 
+def tool_args_fingerprint(tool_name: str | None, tool_args) -> str:
+    """Stable fingerprint binding an approval to its exact tool call.
+
+    Canonical JSON (sorted keys, tight separators) over the tool name
+    and arguments, hashed. Recorded in audit details at decide and
+    execute time, so any later edit to the stored arguments is visible
+    as a fingerprint change instead of silently changing what the
+    human approved.
+    """
+    import hashlib
+    import json
+
+    canonical = json.dumps(
+        {"tool": tool_name or "", "args": tool_args or {}},
+        sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+        default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def clean_decision_reason(reason: str | None) -> str:
+    """A decision reason safe for audit rows and API responses.
+
+    Control characters and whitespace runs are folded, length is
+    capped, and credential-shaped substrings are masked: a reason like
+    "used key sk-..." must not copy the key into the audit log.
+    """
+    from nova_api.services.policy import redact_secret_text
+
+    text = "".join(char if ord(char) >= 32 and ord(char) != 127 else " "
+                   for char in (reason or ""))
+    text = " ".join(text.split())[:500]
+    return redact_secret_text(text)
+
+
+def decision_guard(approval, decision: str,
+                   now: datetime | None = None) -> dict:
+    """Whether ``decision`` may be recorded on this approval right now.
+
+    One pure source for the route's status codes: an expired approval
+    is 410 (gone, ask again), an already-decided one is 409 (conflict
+    with the recorded human decision), anything else may proceed.
+    """
+    if decision not in {"approved", "rejected"}:
+        return {"allowed": False, "status_code": 422,
+                "message": "Decision must be approved or rejected."}
+    state = expiry_state(approval, now)
+    if getattr(approval, "decision", None) == "expired" or \
+            state == "expired":
+        return {"allowed": False, "status_code": 410,
+                "message": "This approval has expired."}
+    if getattr(approval, "decision", None) != "pending":
+        return {"allowed": False, "status_code": 409,
+                "message": "This approval has already been decided."}
+    return {"allowed": True, "status_code": 200, "message": "ok"}
+
+
 def summarize_approvals(approvals, now: datetime | None = None) -> dict:
     """Counts by decision/kind plus expiry pressure, for dashboards."""
     rows = list(approvals)
@@ -224,6 +295,7 @@ def summarize_approvals(approvals, now: datetime | None = None) -> dict:
     by_kind: dict[str, int] = {}
     expiring_soon = expired_pending = executed = 0
     next_expiry = None
+    decision_seconds: list[float] = []
     for row in rows:
         by_decision[row.decision] = by_decision.get(row.decision, 0) + 1
         kind = getattr(row, "kind", None) or "task"
@@ -239,6 +311,12 @@ def summarize_approvals(approvals, now: datetime | None = None) -> dict:
             expires = _aware(row.expires_at)
             if next_expiry is None or expires < next_expiry:
                 next_expiry = expires
+        decided_at = _aware(getattr(row, "decided_at", None))
+        created_at = _aware(getattr(row, "created_at", None))
+        if decided_at is not None and created_at is not None and \
+                row.decision in {"approved", "rejected"}:
+            decision_seconds.append(
+                max(0.0, (decided_at - created_at).total_seconds()))
     decided = sum(count for name, count in by_decision.items()
                   if name in {"approved", "rejected"})
     return {
@@ -255,6 +333,13 @@ def summarize_approvals(approvals, now: datetime | None = None) -> dict:
         "approval_rate": round(
             by_decision.get("approved", 0) / decided, 4) if decided else 0.0,
         "next_expiry_at": next_expiry.isoformat() if next_expiry else None,
+        # How long humans actually take to decide; a queue nobody
+        # answers shows up here before approvals start expiring.
+        "avg_decision_seconds": round(
+            sum(decision_seconds) / len(decision_seconds), 1)
+        if decision_seconds else None,
+        "slowest_decision_seconds": round(max(decision_seconds), 1)
+        if decision_seconds else None,
     }
 
 

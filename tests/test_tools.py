@@ -13,7 +13,6 @@ settings.auth_secret = "test-only-secret-that-is-long-enough-123456"
 initialize_database()
 client = TestClient(app)
 
-
 def _headers():
     response = client.post("/v1/auth/register", json={
         "email": f"{uuid4().hex}@example.com",
@@ -22,26 +21,21 @@ def _headers():
     assert response.status_code == 201
     return {"Authorization": "Bearer " + response.json()["access_token"]}
 
-
 def test_registry_declares_permission_and_risk():
     tools = list_tools()
     assert {t["name"] for t in tools} >= {"calc", "text_stats", "json_validate"}
     assert all(t["permission"] and t["risk"] in {"low", "medium", "high"} for t in tools)
 
-
 def test_calc_answers_correctly():
     assert run_tool("calc", {"expression": "7*6+2"})["output"]["result"] == 44
-
 
 def test_calc_refuses_code_execution():
     with pytest.raises(ToolError):
         run_tool("calc", {"expression": "__import__('os').system('id')"})
 
-
 def test_unknown_tool_is_refused():
     with pytest.raises(ToolError):
         run_tool("shell", {"command": "id"})
-
 
 def test_tools_endpoint_requires_login_and_runs():
     assert client.get("/v1/tools").status_code == 401
@@ -56,7 +50,6 @@ def test_tools_endpoint_requires_login_and_runs():
     assert ran.status_code == 200
     assert ran.json()["output"]["result"] == 14
 
-
 def test_expanded_tools_answer_correctly():
     assert run_tool("slugify", {"text": "Hello NOVA World!"})["output"]["slug"] == "hello-nova-world"
     assert run_tool("temperature_convert", {"value": 100, "from": "c"})["output"]["fahrenheit"] == 212.0
@@ -68,10 +61,8 @@ def test_expanded_tools_answer_correctly():
     assert run_tool("csv_to_json", {"csv": "a,b\n1,2"})["output"]["rows"] == [{"a": "1", "b": "2"}]
 
 
-
 def out(name, args):
     return run_tool(name, args)["output"]
-
 
 def test_registry_metadata_categories_examples_and_approval():
     tools = list_tools()
@@ -91,7 +82,6 @@ def test_registry_metadata_categories_examples_and_approval():
     # Mutating the public copy must not mutate the registry.
     tools[0]["examples"][0]["expression"] = "broken"
     assert list_tools()[0]["examples"][0]["expression"] != "broken"
-
 
 def test_arabic_text_tools():
     assert out("arabic_normalize", {"text": "الإسكندريةُ جميلةٌ"})["text"] \
@@ -123,7 +113,6 @@ def test_arabic_text_tools():
     assert reading["language"] == "arabic"
     assert reading["seconds"] == 60 and reading["formatted"] == "1:00"
 
-
 def test_general_text_tools():
     assert out("sort_lines", {"text": "item10\nitem2\nitem1",
                               "numeric": True})["lines"] == [
@@ -151,7 +140,6 @@ def test_general_text_tools():
                                 "width": 10})
     assert all(len(line) <= 10 for line in wrapped["text"].splitlines())
 
-
 @pytest.mark.parametrize("mode,expected", [
     ("upper", "HELLO NOVA"), ("lower", "hello nova"),
     ("title", "Hello Nova"), ("snake", "hello_nova"),
@@ -161,7 +149,6 @@ def test_general_text_tools():
 def test_case_convert_modes(mode, expected):
     assert out("case_convert", {"text": "hello nova", "mode": mode})["text"] \
         == expected
-
 
 def test_data_tools():
     flat = out("json_flatten", {"data": {"a": {"x": 1, "y": [2, 3]}, "b": None}})
@@ -193,7 +180,6 @@ def test_data_tools():
         == [1, [2], "a"]
     frequency = out("frequency_table", {"values": ["a", "b", "a", "a"]})
     assert frequency["table"][0] == {"value": "a", "count": 3, "percent": 75.0}
-
 
 def test_math_and_finance_tools():
     assert out("percentage", {"mode": "percent_of", "value": 200,
@@ -259,7 +245,6 @@ def test_math_and_finance_tools():
                                    "replace": False})
     assert sorted(chosen["choices"]) == ["a", "b", "c"]
 
-
 @pytest.mark.parametrize("tool,value,source,target,expected", [
     ("mass_convert", 1, "kg", "g", 1000.0),
     ("mass_convert", 1, "lb", "kg", 0.45359237),
@@ -281,7 +266,6 @@ def test_unit_conversions(tool, value, source, target, expected):
     assert result["result"] == pytest.approx(expected)
     assert result["from"] == source and result["to"] == target
 
-
 def test_color_convert_round_trips():
     color = out("color_convert", {"hex": "#FF8000"})
     assert color["rgb"] == {"r": 255, "g": 128, "b": 0}
@@ -291,7 +275,6 @@ def test_color_convert_round_trips():
     assert out("color_convert", {"hex": "#f80"})["hex"] == "#FF8800"
     grey = out("color_convert", {"hex": "#808080"})
     assert grey["hsl"]["s"] == 0.0
-
 
 def test_date_tools():
     weekday = out("weekday", {"date": "2026-12-16"})
@@ -328,7 +311,6 @@ def test_date_tools():
     assert calendar_month["days_in_month"] == 31
     assert 31 in [day for week in calendar_month["weeks"] for day in week]
 
-
 def test_timezone_and_timestamp_tools():
     converted = out("timezone_convert", {
         "datetime": "2026-12-16T12:00:00", "from_zone": "Europe/Rome",
@@ -352,7 +334,6 @@ def test_timezone_and_timestamp_tools():
     assert out("timestamp_convert", {"timestamp": 1000,
                                      "unit": "milliseconds"})[
         "epoch_seconds"] == 1.0
-
 
 def test_validators():
     ip = out("validate_ip", {"ip": "192.168.1.1"})
@@ -395,7 +376,6 @@ def test_validators():
     assert out("validate_domain", {"domain": "-bad-.com"})["valid"] is False
     assert out("validate_domain", {"domain": "localhost"})["valid"] is False
 
-
 def test_original_tools_hardened_and_extended():
     assert out("calc", {"expression": "17//5"})["result"] == 3
     assert out("calc", {"expression": "-(2+3)*4"})["result"] == -20
@@ -423,7 +403,6 @@ def test_original_tools_hardened_and_extended():
     assert numbers["variance"] == pytest.approx(1.6667, abs=0.001)
     assert numbers["q1"] == 1.75 and numbers["modes"] == [1, 2, 3, 4]
     assert out("url_decode", {"text": "a%zz"})["valid_percent_encoding"] is False
-
 
 @pytest.mark.parametrize("name,args", [
     ("calc", {"expression": "10**100000"}),
@@ -473,7 +452,6 @@ def test_tool_input_validation(name, args):
     with pytest.raises(ToolError):
         run_tool(name, args)
 
-
 def test_run_tool_rejects_bad_argument_objects():
     with pytest.raises(ToolError):
         run_tool("calc", "not-a-dict")
@@ -485,7 +463,6 @@ def test_run_tool_rejects_bad_argument_objects():
         current = current["a"]
     with pytest.raises(ToolError):
         run_tool("json_flatten", {"data": nested})
-
 
 def test_tool_search_categories_and_stats():
     from nova_api.services.tools import search_tools, tool_categories, tool_stats
@@ -505,7 +482,6 @@ def test_tool_search_categories_and_stats():
     assert search_tools(risk="high") == gated or all(
         t["risk"] == "high" for t in search_tools(risk="high"))
 
-
 def test_instruction_risk_scoring():
     from nova_api.services.policy import assess_instruction_risk
 
@@ -519,3 +495,303 @@ def test_instruction_risk_scoring():
     assert critical["allowed"] is False
     arabic = assess_instruction_risk("احذف الملف القديم")
     assert arabic["requires_approval"] is True
+
+@pytest.mark.parametrize("number,words", [
+    (0, "صفر"), (7, "سبعة"), (10, "عشرة"), (11, "أحد عشر"), (21, "واحد وعشرون"),
+    (99, "تسعة وتسعون"), (100, "مئة"), (115, "مئة وخمسة عشر"), (200, "مئتان"),
+    (1000, "ألف"), (2000, "ألفان"), (3000, "ثلاثة آلاف"), (11000, "أحد عشر ألف"),
+    (12000, "اثنا عشر ألف"), (100000, "مئة ألف"), (2026, "ألفان وستة وعشرون"),
+    (1000000, "مليون"), (2000000, "مليونان"), (5000000, "خمسة ملايين"),
+    (-42, "سالب اثنان وأربعون"),
+])
+def test_arabic_number_words(number, words):
+    result = out("arabic_number_words", {"number": number})
+    assert result["words"] == words
+    assert result["number"] == number
+
+def test_arabic_number_words_digits_and_bounds():
+    assert out("arabic_number_words", {"number": 2026})["arabic_digits"] == "٢٠٢٦"
+    assert out("arabic_number_words", {"number": -5})["arabic_digits"] == "-٥"
+    with pytest.raises(ToolError):
+        out("arabic_number_words", {"number": 1_000_000_000})
+    with pytest.raises(ToolError):
+        out("arabic_number_words", {"number": 1.5})
+
+def test_script_detect():
+    arabic = out("script_detect", {"text": "مرحبا بالعالم"})
+    assert arabic["dominant_script"] == "arabic"
+    assert arabic["direction"] == "rtl" and arabic["arabic_percent"] == 100.0
+    latin = out("script_detect", {"text": "hello nova 2026"})
+    assert latin["dominant_script"] == "latin" and latin["direction"] == "ltr"
+    assert latin["digits"] == 4
+    mixed = out("script_detect", {"text": "الســلام hello"})
+    assert mixed["tatweel"] == 2 and mixed["letters"] == 13
+    assert mixed["arabic_percent"] == pytest.approx(61.5)
+    vocalised = out("script_detect", {"text": "السَّلَامُ"})
+    assert vocalised["diacritics"] == 4 and vocalised["arabic"] == 6
+    digits_only = out("script_detect", {"text": "١٢٣"})
+    assert digits_only["dominant_script"] == "none"
+    assert digits_only["direction"] == "mixed"
+
+def test_extract_dates_formats():
+    result = out("extract_dates", {
+        "text": "الاجتماع ١٦ ديسمبر ٢٠٢٦ أو 2026-12-20 و 25/12/2026"})
+    assert [d["date"] for d in result["dates"]] == [
+        "2026-12-16", "2026-12-20", "2026-12-25"]
+    assert result["dates"][0]["original"] == "١٦ ديسمبر ٢٠٢٦"
+    assert result["dates"][0]["weekday"] == "Wednesday"
+    assert result["count"] == 3 and result["invalid_ignored"] == 0
+    # Duplicates collapse and impossible dates are counted, not invented.
+    deduped = out("extract_dates", {
+        "text": "من 1 يناير 2026 إلى 2026-01-01 و 31/02/2026"})
+    assert deduped["count"] == 1 and deduped["invalid_ignored"] == 1
+    assert out("extract_dates", {"text": "لا تواريخ هنا"})["count"] == 0
+
+def test_hijri_convert_both_directions():
+    converted = out("hijri_convert", {"date": "2026-12-16"})
+    assert converted["hijri"] == {"year": 1448, "month": 7, "day": 6,
+                                   "month_name": "رجب",
+                                   "formatted": "6 رجب 1448 هـ"}
+    assert converted["calendar"] == "tabular"
+    back = out("hijri_convert", {"year": 1448, "month": 7, "day": 6})
+    assert (back["gregorian"], back["weekday"]) == ("2026-12-16", "Wednesday")
+    ramadan = out("hijri_convert", {"year": 1445, "month": 9, "day": 1})
+    assert ramadan["gregorian"] == "2024-03-11"
+    assert ramadan["hijri"]["month_name"] == "رمضان"
+    # Round-trip across a spread of dates.
+    for iso in ["2000-01-01", "2024-02-29", "2030-06-15"]:
+        hijri = out("hijri_convert", {"date": iso})["hijri"]
+        again = out("hijri_convert", {"year": hijri["year"],
+                                      "month": hijri["month"],
+                                      "day": hijri["day"]})
+        assert again["gregorian"] == iso
+    with pytest.raises(ToolError):  # Safar has 29 days in the tabular year
+        out("hijri_convert", {"year": 1448, "month": 2, "day": 30})
+    with pytest.raises(ToolError):
+        out("hijri_convert", {"year": 1448, "month": 13, "day": 1})
+
+def test_linear_regression():
+    perfect = out("linear_regression", {"x": [1, 2, 3], "y": [3, 5, 7],
+                                        "predict_x": 4})
+    assert (perfect["slope"], perfect["intercept"]) == (2.0, 1.0)
+    assert perfect["r"] == 1.0 and perfect["r_squared"] == 1.0
+    assert perfect["prediction"] == {"x": 4.0, "y": 9.0}
+    noisy = out("linear_regression", {"x": [1, 2, 3, 4], "y": [2, 4, 5, 4]})
+    assert noisy["slope"] == pytest.approx(0.7)
+    assert noisy["intercept"] == pytest.approx(2.0)
+    assert noisy["r_squared"] == pytest.approx(0.5158, abs=0.001)
+    assert noisy["mae"] == pytest.approx(0.75)
+    assert noisy["rmse"] == pytest.approx(0.7583, abs=0.001)
+    assert noisy["max_abs_residual"] == pytest.approx(0.9)
+    falling = out("linear_regression", {"x": [1, 2, 3], "y": [7, 5, 3]})
+    assert falling["slope"] == -2.0 and falling["r"] == -1.0
+    with pytest.raises(ToolError):
+        out("linear_regression", {"x": [1, 2], "y": [1]})
+    with pytest.raises(ToolError):
+        out("linear_regression", {"x": [2, 2], "y": [1, 3]})
+
+def test_text_and_json_diff():
+    diff = out("text_diff", {"text": "a\nb\nc", "other": "a\nx\nc\nd"})
+    assert diff["identical"] is False and diff["unchanged_lines"] == 2
+    assert diff["added_lines"] == 2 and diff["removed_lines"] == 1
+    assert "-b" in diff["diff"] and "+x" in diff["diff"]
+    same = out("text_diff", {"text": "a\nb", "other": "a\nb"})
+    assert same["identical"] is True and same["similarity"] == 1.0
+    structural = out("json_diff", {"left": {"a": 1, "x": [1, 2], "gone": True},
+                                   "right": {"a": 2, "x": [1, 9], "new": None}})
+    by_path = {change["path"]: change for change in structural["changes"]}
+    assert by_path["a"] == {"path": "a", "change": "changed", "old": 1, "new": 2}
+    assert by_path["x[1]"]["new"] == 9
+    assert by_path["gone"]["change"] == "removed"
+    assert by_path["new"]["change"] == "added"
+    assert (structural["added"], structural["removed"],
+            structural["changed"]) == (1, 1, 2)
+    assert out("json_diff", {"left": {"a": [1]}, "right": {"a": [1]}})[
+        "identical"] is True
+    # True and 1 are different JSON values even though True == 1 in Python.
+    typed = out("json_diff", {"left": {"a": True}, "right": {"a": 1}})
+    assert typed["changed"] == 1
+
+@pytest.mark.parametrize("card,brand", [
+    ("4242 4242 4242 4242", "visa"), ("5555-5555-5555-4444", "mastercard"),
+    ("2223000048400011", "mastercard"), ("378282246310005", "amex"),
+    ("6011111111111117", "discover"),
+])
+def test_validate_card_brands(card, brand):
+    result = out("validate_card", {"card": card})
+    assert result["valid"] is True and result["brand"] == brand
+    assert result["masked"].endswith(card.replace(" ", "").replace("-", "")[-4:])
+    # The full number must never come back out of the tool.
+    assert card.replace(" ", "").replace("-", "") not in str(result)
+
+def test_validate_card_rejects_bad_numbers():
+    assert out("validate_card", {"card": "4242424242424241"})["valid"] is False
+    short = out("validate_card", {"card": "1234"})
+    assert short["valid"] is False and short["masked"] is None
+    assert out("validate_card", {"card": "abcd efgh ijkl mnop"})["valid"] is False
+
+def test_subnet_calc():
+    lan = out("subnet_calc", {"cidr": "192.168.1.0/24",
+                              "contains": "192.168.1.50"})
+    assert lan["usable_hosts"] == 254 and lan["broadcast"] == "192.168.1.255"
+    assert (lan["first_usable"], lan["last_usable"]) == ("192.168.1.1", "192.168.1.254")
+    assert lan["is_private"] is True and lan["contains"]["inside"] is True
+    outside = out("subnet_calc", {"cidr": "192.168.1.0/24",
+                                  "contains": "10.0.0.1"})
+    assert outside["contains"]["inside"] is False
+    point_to_point = out("subnet_calc", {"cidr": "10.0.0.0/31"})
+    assert point_to_point["usable_hosts"] == 2
+    single = out("subnet_calc", {"cidr": "10.0.0.5/32"})
+    assert single["usable_hosts"] == 1 and single["total_addresses"] == "1"
+    v6 = out("subnet_calc", {"cidr": "2001:db8::/32",
+                             "contains": "2001:db8::1"})
+    assert v6["version"] == 6 and v6["contains"]["inside"] is True
+    assert int(v6["total_addresses"]) == 2 ** 96
+    with pytest.raises(ToolError):
+        out("subnet_calc", {"cidr": "999.0.0.0/24"})
+    with pytest.raises(ToolError):
+        out("subnet_calc", {"cidr": "10.0.0.0/24", "contains": "not-an-ip"})
+
+def test_tools_batch_endpoint_mixed_outcomes():
+    headers = _headers()
+    response = client.post("/v1/tools/batch", headers=headers, json={
+        "items": [{"name": "calc", "args": {"expression": "6*7"}},
+                  {"name": "arabic_number_words", "args": {"number": 2026}},
+                  {"name": "calc", "args": {"expression": "1/0"}},
+                  {"name": "http_get", "args": {"url": "https://example.com"}},
+                  {"name": "no_such_tool", "args": {}}]})
+    assert response.status_code == 200
+    body = response.json()
+    assert [item["ok"] for item in body["results"]] == [
+        True, True, False, False, False]
+    assert body["results"][0]["output"]["result"] == 42
+    assert body["results"][3]["approval_required"] is True
+    summary = body["summary"]
+    assert (summary["succeeded"], summary["failed"],
+            summary["approval_required"]) == (2, 3, 1)
+    assert summary["stopped_early"] is False
+
+def test_tools_batch_stop_on_error_and_limits():
+    headers = _headers()
+    stopped = client.post("/v1/tools/batch", headers=headers, json={
+        "stop_on_error": True,
+        "items": [{"name": "calc", "args": {"expression": "1/0"}},
+                  {"name": "calc", "args": {"expression": "1+1"}}]})
+    assert stopped.status_code == 200
+    stopped_summary = stopped.json()["summary"]
+    assert stopped_summary["executed"] == 1 and stopped_summary["stopped_early"]
+    too_many = client.post("/v1/tools/batch", headers=headers, json={
+        "items": [{"name": "echo", "args": {"text": "x"}}] * 21})
+    assert too_many.status_code == 422
+    empty = client.post("/v1/tools/batch", headers=headers, json={"items": []})
+    assert empty.status_code == 422
+    assert client.post("/v1/tools/batch", json={
+        "items": [{"name": "echo", "args": {"text": "x"}}]}).status_code == 401
+
+def test_tools_discovery_endpoints():
+    headers = _headers()
+    categories = client.get("/v1/tools/categories", headers=headers)
+    assert categories.status_code == 200
+    names = {entry["category"] for entry in categories.json()["categories"]}
+    assert {"arabic", "validate", "math", "date"} <= names
+    assert categories.json()["total_tools"] == len(list_tools())
+    stats = client.get("/v1/tools/stats", headers=headers).json()["stats"]
+    assert stats["total"] == len(list_tools()) and stats["requires_approval"] == 2
+    searched = client.get("/v1/tools/search", headers=headers,
+                          params={"q": "hijri"}).json()
+    assert [tool["name"] for tool in searched["tools"]] == ["hijri_convert"]
+    gated = client.get("/v1/tools/search", headers=headers,
+                       params={"requires_approval": True}).json()
+    assert {tool["name"] for tool in gated["tools"]} == {
+        "http_get", "browser_fetch"}
+    bad_risk = client.get("/v1/tools/search", headers=headers,
+                          params={"risk": "extreme"})
+    assert bad_risk.status_code == 400
+
+def test_tools_recommend_english_and_arabic():
+    headers = _headers()
+    english = client.get("/v1/tools/recommend", headers=headers,
+                         params={"q": "convert hijri date"}).json()
+    assert english["recommendations"][0]["name"] == "hijri_convert"
+    assert english["recommendations"][0]["score"] > 0
+    assert english["recommendations"][0]["reasons"]
+    arabic = client.get("/v1/tools/recommend", headers=headers,
+                        params={"q": "تحويل تاريخ هجري"}).json()
+    assert arabic["recommendations"][0]["name"] == "hijri_convert"
+    card = client.get("/v1/tools/recommend", headers=headers,
+                      params={"q": "تحقق بطاقة"}).json()
+    assert card["recommendations"][0]["name"] == "validate_card"
+    nothing = client.get("/v1/tools/recommend", headers=headers,
+                         params={"q": "zzzzqqqq"}).json()
+    assert nothing["count"] == 0
+
+def test_tool_detail_related_and_example_run():
+    headers = _headers()
+    detail = client.get("/v1/tools/hijri_convert", headers=headers)
+    assert detail.status_code == 200
+    assert "weekday" in detail.json()["related_tools"]
+    assert detail.json()["example_args"] == {"date": "2026-12-16"}
+    example = client.post("/v1/tools/hijri_convert/example/run", headers=headers)
+    assert example.status_code == 200
+    assert example.json()["output"]["hijri"]["formatted"] == "6 رجب 1448 هـ"
+    gated = client.post("/v1/tools/http_get/example/run", headers=headers)
+    assert gated.status_code == 403
+    assert gated.json()["detail"]["approval_required"] is True
+    assert client.post("/v1/tools/nope/example/run",
+                       headers=headers).status_code == 404
+
+def test_tools_list_sorting_and_pagination():
+    headers = _headers()
+    page = client.get("/v1/tools", headers=headers,
+                      params={"sort": "name", "limit": 5, "offset": 5}).json()
+    assert page["count"] == 5 and page["has_more"] is True
+    assert page["total_matching"] == len(list_tools())
+    names = [tool["name"] for tool in page["tools"]]
+    assert names == sorted(names)
+    by_category = client.get("/v1/tools", headers=headers, params={
+        "category": "arabic", "sort": "category"}).json()
+    assert by_category["count"] >= 5
+    assert all(tool["category"] == "arabic" for tool in by_category["tools"])
+    by_risk = client.get("/v1/tools", headers=headers,
+                         params={"sort": "risk", "limit": 500}).json()
+    risks = [tool["risk"] for tool in by_risk["tools"]]
+    assert risks[-2:] == ["high", "high"]
+    assert client.get("/v1/tools", headers=headers,
+                      params={"sort": "popularity"}).status_code == 400
+
+def test_statistics_tools():
+    stats = out("descriptive_stats", {"numbers": [1, 2, 2, 3, 4, 100]})
+    assert stats["count"] == 6 and stats["median"] == 2.5
+    assert stats["modes"] == [2.0] and stats["outliers"] == [100.0]
+    assert stats["q1"] == 2.0 and stats["iqr"] == 1.75
+    flat = out("descriptive_stats", {"numbers": [5, 5, 5]})
+    assert flat["stdev"] == 0.0 and flat["outlier_count"] == 0
+    corr = out("correlation", {"x": [1, 2, 3, 4], "y": [8, 6, 4, 2]})
+    assert corr["pearson_r"] == -1.0 and corr["direction"] == "negative"
+    assert corr["strength"] == "very_strong" and corr["r_squared"] == 1.0
+    with pytest.raises(ToolError):
+        out("correlation", {"x": [1, 1], "y": [2, 3]})
+    with pytest.raises(ToolError):
+        out("correlation", {"x": [1, 2], "y": [2]})
+    moving = out("moving_average", {"numbers": [1, 2, 3, 4, 5],
+                                    "window": 3})
+    assert moving["values"] == [2.0, 3.0, 4.0] and moving["trend"] == "rising"
+    weighted = out("moving_average", {"numbers": [10, 20], "window": 2,
+                                      "mode": "weighted"})
+    assert weighted["latest"] == 16.6666666667
+    expo = out("moving_average", {"numbers": [10, 20], "mode": "exponential",
+                                  "alpha": 0.5})
+    assert expo["values"] == [10.0, 15.0]
+    with pytest.raises(ToolError):
+        out("moving_average", {"numbers": [1], "window": 5})
+    hist = out("histogram", {"numbers": list(range(1, 11)), "bins": 5})
+    assert [b["count"] for b in hist["bins"]] == [2, 2, 2, 2, 2]
+    assert sum(b["percent"] for b in hist["bins"]) == 100.0
+    same = out("histogram", {"numbers": [7, 7]})
+    assert same["bins"][0]["count"] == 2 and same["bin_width"] == 0.0
+    cagr = out("cagr_growth", {"start": 100, "end": 200, "years": 5,
+                               "projection_years": 5})
+    assert cagr["total_growth_percent"] == 100.0
+    assert cagr["doubling_years"] == 5.0 and cagr["projected_value"] == 400.0
+    with pytest.raises(ToolError):
+        out("cagr_growth", {"start": 0, "end": 10, "years": 1})
