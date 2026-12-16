@@ -1,5 +1,5 @@
 /// Unit tests for the pure-Dart NOVA client helpers.
-/// Fictional addresses only; no network calls in these tests.
+/// Training-lab addresses only; no network calls in these tests.
 /// Run with: flutter test  (or dart test for the pure-Dart parts)
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nova_executor_mobile/nova_client.dart';

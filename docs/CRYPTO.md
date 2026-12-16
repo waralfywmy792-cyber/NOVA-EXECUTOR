@@ -1,7 +1,7 @@
 # نظام التشفير · Encryption System
 
 Per-user encryption inside NOVA EXECUTOR, linked to the Vault and
-Stealth systems. Fictional data only in every example and test.
+Stealth systems. Training-lab data only in every example and test.
 
 ## How it works
 

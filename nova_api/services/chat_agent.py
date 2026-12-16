@@ -2,7 +2,7 @@
 
 The chat surface is conversational, not a terminal: the user talks in
 plain Arabic/English and this layer decides what to do -- answer a
-quick reply, run a VORX inspection, scan the fictional local lab
+quick reply, run a VORX inspection, scan the training-lab local lab
 company, refuse to disclose secrets, or hand the turn to the AI
 provider when one is configured.  Secret values from the environment
 are used internally only (presence/fingerprint checks) and are never
@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from nova_api.config import settings
 from nova_api.models import User
-from nova_api.services import lab_company, quickreply, training_labs
+from nova_api.services import lab_company, quickreply, scan_modes, training_labs
 from nova_api.services import vorx as vorx_svc
 from nova_api.services.memory import normalize_text
 
@@ -27,9 +27,18 @@ _SECRET_ASK = (
     "قيمة المفتاح", "وريني المفتاح", "ابعت المفتاح", "show me the key",
     "vorx key", "مفتاح vorx", "مفتاح فوركس",
 )
-_SCAN_ASK = ("افحص الشركه", "افحص الشركة", "فحص الشركه", "فحص الشركة",
-             "scan the company", "scan company", "افحص الشركه الوهميه",
-             "افحص الشركة الوهمية")
+_TRAINING_COMPANY_ASK = (
+    "افحص شركة مختبر التدريب", "افحص شركه مختبر التدريب",
+    "افحص الشركة التدريبية", "افحص الشركه التدريبيه",
+    "فحص شركة مختبر التدريب", "scan the training lab company",
+    "scan training lab company",
+)
+_REAL_COMPANY_ASK = (
+    "افحص شركه", "افحص شركة", "افحص الشركه", "افحص الشركة",
+    "فحص شركه", "فحص شركة", "فحص الشركه", "فحص الشركة",
+    "scan the company", "scan company", "افحص شركة حقيقية",
+    "افحص شركه حقيقيه",
+)
 _LABS_ASK = ("افحص مواقع التعلم", "افحص المختبرات", "juice shop",
              "webgoat", "dvwa", "مواقع التعلم", "مختبرات التعلم")
 _INSPECT_ASK = ("افحص النظام", "افحص الانظمه", "افحص الأنظمة",
@@ -68,19 +77,40 @@ def handle_local_turn(db: Session, user: User, text: str) -> dict | None:
             "action": "secret_refused",
             "vorx_key_configured": vorx_key_configured(),
         }
-    if _contains(text, _SCAN_ASK):
+    if _contains(text, _TRAINING_COMPANY_ASK):
         report = lab_company.scan_lab_company()
-        lines = [report["summary_ar"], report["scope_ar"], "", "اللي لقيته:"]
+        lines = [report["banner_ar"], report["summary_ar"],
+                 report["scope_ar"], "", "اللي لقيته:"]
         lines += [f"- [{item['severity']}] {item['title_ar']}"
                   for item in report["found"]]
         lines += ["", "اللي فاتني ومحتاج قرار واختبار تفاعلي:"]
         lines += [f"- [{item['severity']}] {item['title_ar']}"
                   for item in report["missed"]]
         return {"reply": "\n".join(lines), "action": "lab_company_scan",
+                "mode": "training", "is_real_scan": False,
                 "report": report}
+    if _contains(text, _REAL_COMPANY_ASK):
+        normalized = normalize_text(text)
+        target = ""
+        for record in scan_modes.list_authorizations(db, user):
+            candidates = (record.target, record.company_name)
+            if any(normalize_text(item) in normalized for item in candidates):
+                target = record.target
+                break
+        gate = scan_modes.real_scan_gate(db, user, target)
+        return {
+            "reply": gate["reply_ar"],
+            "action": (
+                "real_scan_authorized_no_scan_performed"
+                if gate["allowed"] else "real_scan_refused_no_permission"
+            ),
+            "mode": "real",
+            "scan_performed": False,
+            "gate": gate,
+        }
     if _contains(text, _LABS_ASK):
         report = training_labs.scan_all_training_labs()
-        lines = [report["scope_ar"], ""]
+        lines = [report["banner_ar"], report["scope_ar"], ""]
         for lab in report["labs"]:
             lines.append(lab["summary_ar"])
             lines += [f"- لقيت: [{i['severity']}] {i['title_ar']}"
@@ -93,7 +123,8 @@ def handle_local_turn(db: Session, user: User, text: str) -> dict | None:
             f"{report['total_count']}، في {report['duration_ms']} "
             "مللي ثانية.")
         return {"reply": "\n".join(lines),
-                "action": "training_labs_scan", "report": report}
+                "action": "training_labs_scan", "mode": "training",
+                "is_real_scan": False, "report": report}
     if _contains(text, _INSPECT_ASK):
         result = vorx_svc.run(db, user, command="امسح بالرادار",
                               text=text)
