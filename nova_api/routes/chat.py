@@ -11,6 +11,7 @@ from nova_api.schemas.chat import ChatRequest, ChatResponse
 from nova_api.services.dependencies import current_user
 from nova_api.services.vault import decrypt_secret
 from nova_api.services.llm import AIProviderError, AIProviderNotConfigured, generate_reply
+from nova_api.services.memory import context_block
 
 router = APIRouter()
 
@@ -45,7 +46,17 @@ async def chat(payload: ChatRequest, user: User = Depends(current_user), db: Ses
         except ValueError as exc:
             raise HTTPException(status_code=503, detail="Stored provider credential cannot be decrypted; check NOVA_VAULT_ENCRYPTION_KEY.") from exc
     try:
-        reply = await generate_reply(history, api_key=user_key)
+        memory_context = context_block(db, user.id, query=latest.content)
+        system_prompt = None
+        if memory_context:
+            system_prompt = (
+                "You are NOVA BRAIN, a careful assistant. Never claim an external "
+                "action was executed. Ask for human confirmation before purchases, "
+                "payments, deletion, publishing, sending messages, or changing "
+                "permissions. You cannot execute external tools.\n\n"
+                + memory_context
+            )
+        reply = await generate_reply(history, api_key=user_key, system_prompt=system_prompt)
     except AIProviderNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except AIProviderError as exc:

@@ -27,6 +27,14 @@ class Settings(BaseSettings):
     integration_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
     integration_max_response_bytes: int = Field(default=262144, ge=1024, le=5242880)
     max_request_bytes: int = Field(default=1048576, ge=16384, le=10485760)
+    # Account email (password reset / verification). Delivery only works when
+    # a real provider is configured; otherwise endpoints say so honestly.
+    email_provider: str = "none"
+    email_api_key: str | None = None
+    email_from: str | None = None
+    app_base_url: str = "http://localhost:8000"
+    password_reset_minutes: int = Field(default=30, ge=5, le=1440)
+    email_verify_hours: int = Field(default=24, ge=1, le=168)
     model_config = SettingsConfigDict(env_prefix="NOVA_", env_file=".env", extra="ignore")
 
 settings = Settings()

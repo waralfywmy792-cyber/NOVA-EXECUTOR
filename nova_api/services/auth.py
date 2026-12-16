@@ -35,13 +35,19 @@ def _secret() -> bytes:
         raise HTTPException(status_code=503, detail="Authentication is not configured: set a random NOVA_AUTH_SECRET of at least 32 characters.")
     return settings.auth_secret.encode("utf-8")
 
-def create_access_token(user_id: str, token_version: int = 0) -> str:
+def create_access_token_with_jti(user_id: str, token_version: int = 0) -> tuple[str, str, int, int]:
     now = int(time.time())
+    jti = secrets.token_hex(16)
+    exp = now + settings.auth_token_minutes * 60
     header = _b64(json.dumps({"alg":"HS256","typ":"JWT"}, separators=(",",":")).encode())
-    payload = _b64(json.dumps({"sub":user_id,"jti":secrets.token_hex(16),"ver":token_version,"iat":now,"exp":now+settings.auth_token_minutes*60}, separators=(",",":")).encode())
+    payload = _b64(json.dumps({"sub":user_id,"jti":jti,"ver":token_version,"iat":now,"exp":exp}, separators=(",",":")).encode())
     unsigned = header + "." + payload
     signature = _b64(hmac.new(_secret(), unsigned.encode(), hashlib.sha256).digest())
-    return unsigned + "." + signature
+    return unsigned + "." + signature, jti, now, exp
+
+
+def create_access_token(user_id: str, token_version: int = 0) -> str:
+    return create_access_token_with_jti(user_id, token_version)[0]
 
 def read_access_token_claims(token: str) -> dict:
     try:

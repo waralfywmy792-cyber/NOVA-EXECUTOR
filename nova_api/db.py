@@ -33,12 +33,15 @@ def initialize_database() -> None:
     inspector = inspect(engine)
     if inspector.has_table("nova_users"):
         columns = {c["name"] for c in inspector.get_columns("nova_users")}
-        if "token_version" not in columns:
-            with engine.begin() as conn:
-                conn.execute(text(
-                    "ALTER TABLE nova_users "
-                    "ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0"
-                ))
+        upgrades = {
+            "token_version": "INTEGER NOT NULL DEFAULT 0",
+            "email_verified": "BOOLEAN NOT NULL DEFAULT FALSE",
+            "email_verified_at": "TIMESTAMP WITH TIME ZONE",
+        }
+        for name, ddl in upgrades.items():
+            if name not in columns:
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE nova_users ADD COLUMN {name} {ddl}"))
     if inspector.has_table("nova_approvals"):
         columns = {c["name"] for c in inspector.get_columns("nova_approvals")}
         upgrades = {

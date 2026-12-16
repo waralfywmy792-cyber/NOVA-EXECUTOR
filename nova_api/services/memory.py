@@ -119,10 +119,38 @@ def delete_memory(db: Session, entry: MemoryEntry) -> None:
     db.commit()
 
 
+def _terms(text: str) -> set[str]:
+    import re
+    return {w for w in re.findall(r"[^\W_]{3,}", (text or "").lower(), flags=re.UNICODE)}
+
+
+def relevant_memories(db: Session, user_id: str, query: str = "",
+                      limit: int = 8) -> list[MemoryEntry]:
+    """Rank memories by pinned, importance, query relevance, then recency."""
+    rows = list_memories(db, user_id, limit=200)
+    query_terms = _terms(query)
+
+    def score(row: MemoryEntry) -> tuple:
+        haystack = _terms(row.title + " " + row.content + " " + " ".join(row.tags or []))
+        overlap = len(query_terms & haystack)
+        return (
+            1 if row.pinned else 0,
+            overlap,
+            int(row.importance or 0),
+            row.updated_at.timestamp() if row.updated_at else 0,
+        )
+
+    rows.sort(key=score, reverse=True)
+    return rows[:max(1, min(limit, 20))]
+
+
 def context_block(db: Session, user_id: str, query: str = "", limit: int = 8) -> str:
     """Compact memory summary for injecting into an AI prompt."""
-    rows = list_memories(db, user_id, query=query, limit=limit)
+    rows = relevant_memories(db, user_id, query=query, limit=limit)
     if not rows:
         return ""
     lines = [f"- {row.title}: {row.content[:300]}" for row in rows]
-    return "Long-term memory:\n" + "\n".join(lines)
+    return (
+        "Long-term memory about this user (use it when relevant, "
+        "do not invent beyond it):\n" + "\n".join(lines)
+    )
