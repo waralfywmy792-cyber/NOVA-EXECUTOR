@@ -1,6 +1,6 @@
 """Trial tests: countdown, automatic lock, limits, activation.
 
-Fictional data only, with simulated clocks for expiry -- no test
+Training-lab data only, with simulated clocks for expiry -- no test
 waits ten real minutes.
 """
 from datetime import datetime, timedelta, timezone

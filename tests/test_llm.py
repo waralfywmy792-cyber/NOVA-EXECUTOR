@@ -26,21 +26,21 @@ async def test_provider_requires_server_side_key(monkeypatch):
 @pytest.mark.asyncio
 async def test_provider_gateway_sends_server_key_and_returns_text(monkeypatch):
     captured = {}
-    class FakeResponse:
+    class StubResponse:
         def raise_for_status(self): pass
         def json(self):
             return {"choices":[{"message":{"content":"NOVA is ready"}}]}
-    class FakeClient:
+    class StubClient:
         def __init__(self, *args, **kwargs): pass
         async def __aenter__(self): return self
         async def __aexit__(self, *args): return False
         async def post(self, url, headers, json):
             captured.update(url=url, headers=headers, body=json)
-            return FakeResponse()
+            return StubResponse()
     monkeypatch.setattr(settings, "ai_provider", "openai")
     monkeypatch.setattr(settings, "ai_api_key", "test-server-side-key")
     monkeypatch.setattr(settings, "ai_base_url", "https://provider.example/v1")
-    monkeypatch.setattr("nova_api.services.llm.httpx.AsyncClient", FakeClient)
+    monkeypatch.setattr("nova_api.services.llm.httpx.AsyncClient", StubClient)
     reply = await generate_reply([{"role":"user","content":"Hello"}])
     assert reply == "NOVA is ready"
     assert captured["url"] == "https://provider.example/v1/chat/completions"
@@ -164,8 +164,8 @@ def test_provider_status_never_exposes_key(monkeypatch):
     monkeypatch.setattr(settings, "ai_provider", "none")
     assert provider_status()["configured"] is False
 
-def _install_fake_client(monkeypatch, behaviour):
-    class FakeClient:
+def _install_stub_client(monkeypatch, behaviour):
+    class StubClient:
         def __init__(self, *args, **kwargs):
             pass
 
@@ -182,7 +182,7 @@ def _install_fake_client(monkeypatch, behaviour):
     monkeypatch.setattr(settings, "ai_api_key", "test-key")
     monkeypatch.setattr(settings, "ai_base_url",
                         "https://provider.example/v1")
-    monkeypatch.setattr("nova_api.services.llm.httpx.AsyncClient", FakeClient)
+    monkeypatch.setattr("nova_api.services.llm.httpx.AsyncClient", StubClient)
 
 def _http_error(status_code, headers=None):
     request = httpx.Request("POST", "https://provider.example/v1")
@@ -202,7 +202,7 @@ async def test_generate_reply_classifies_http_errors(
     def behaviour(url, headers, json):
         raise _http_error(status_code, {"Retry-After": "7"})
 
-    _install_fake_client(monkeypatch, behaviour)
+    _install_stub_client(monkeypatch, behaviour)
     with pytest.raises(error_type) as caught:
         await generate_reply([{"role": "user", "content": "Hello"}])
     assert caught.value.category == category
@@ -217,7 +217,7 @@ async def test_generate_reply_timeout_and_connect_errors(monkeypatch):
     def timeout(url, headers, json):
         raise httpx.ReadTimeout("slow", request=request)
 
-    _install_fake_client(monkeypatch, timeout)
+    _install_stub_client(monkeypatch, timeout)
     with pytest.raises(AIProviderTimeoutError) as caught:
         await generate_reply([{"role": "user", "content": "Hello"}])
     assert caught.value.retryable is True
@@ -225,7 +225,7 @@ async def test_generate_reply_timeout_and_connect_errors(monkeypatch):
     def connect(url, headers, json):
         raise httpx.ConnectError("down", request=request)
 
-    _install_fake_client(monkeypatch, connect)
+    _install_stub_client(monkeypatch, connect)
     with pytest.raises(AIProviderUnavailableError):
         await generate_reply([{"role": "user", "content": "Hello"}])
 
@@ -238,7 +238,7 @@ async def test_generate_reply_invalid_json_and_options(monkeypatch):
         def json(self):
             raise ValueError("not json")
 
-    _install_fake_client(monkeypatch, lambda *args: BadJson())
+    _install_stub_client(monkeypatch, lambda *args: BadJson())
     with pytest.raises(AIProviderResponseError):
         await generate_reply([{"role": "user", "content": "Hello"}])
 
@@ -255,7 +255,7 @@ async def test_generate_reply_invalid_json_and_options(monkeypatch):
         captured.update(body=json)
         return Ok()
 
-    _install_fake_client(monkeypatch, behaviour)
+    _install_stub_client(monkeypatch, behaviour)
     reply = await generate_reply(
         [{"role": "user", "content": "Hello"}],
         temperature=0.7, max_tokens=128, model="custom-model")
@@ -266,7 +266,7 @@ async def test_generate_reply_invalid_json_and_options(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_generate_reply_validates_inputs(monkeypatch):
-    _install_fake_client(monkeypatch, lambda *args: None)
+    _install_stub_client(monkeypatch, lambda *args: None)
     with pytest.raises(ValueError):
         await generate_reply([{"role": "user", "content": "x"}],
                              temperature=3)
@@ -772,7 +772,7 @@ async def test_generate_reply_user_key_and_system_prompt(monkeypatch):
         captured.update(headers=headers, body=json)
         return Ok()
 
-    _install_fake_client(monkeypatch, behaviour)
+    _install_stub_client(monkeypatch, behaviour)
     monkeypatch.setattr(settings, "ai_api_key", None)
     reply = await generate_reply(
         [{"role": "user", "content": "hi"}],
@@ -790,7 +790,7 @@ async def test_generate_reply_user_key_and_system_prompt(monkeypatch):
     {"timeout_seconds": 0.5}, {"timeout_seconds": 301},
 ])
 async def test_generate_reply_option_bounds(monkeypatch, kwargs):
-    _install_fake_client(monkeypatch, lambda *args: None)
+    _install_stub_client(monkeypatch, lambda *args: None)
     with pytest.raises(ValueError):
         await generate_reply([{"role": "user", "content": "hi"}],
                              **kwargs)

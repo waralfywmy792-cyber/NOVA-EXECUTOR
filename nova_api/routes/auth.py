@@ -49,7 +49,7 @@ from nova_api.services.auth import (
     read_access_token_claims,
     summarize_session_risks,
     verify_password,
-    verify_password_or_dummy,
+    verify_password_with_timing_guard,
 )
 from nova_api.services.dependencies import (
     bearer,
@@ -161,7 +161,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     user = db.scalar(select(User).where(User.email == email))
     # Equal scrypt time for unknown accounts: response timing must not
     # reveal whether the email is registered.
-    password_ok = verify_password_or_dummy(
+    password_ok = verify_password_with_timing_guard(
         payload.password, user.password_hash if user else None)
     if not user or not user.is_active or not password_ok:
         db.add(LoginAttempt(email_hash=_hash(email), ip_hash=_hash(ip), succeeded=False))

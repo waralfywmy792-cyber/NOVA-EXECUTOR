@@ -31,6 +31,7 @@ from nova_api.routes.crypto import router as crypto_router
 from nova_api.routes.vorx import router as vorx_router
 from nova_api.routes.trial import router as trial_router
 from nova_api.routes.codeview import router as codeview_router
+from nova_api.routes.scan_modes import router as scan_modes_router
 from nova_api.services.metrics import record_request
 
 @asynccontextmanager
@@ -62,6 +63,7 @@ OPENAPI_TAGS = [
     {"name": "vorx", "description": "VORX core: system registry, routing, composite pipelines."},
     {"name": "trial", "description": "10-minute trial countdown, automatic lock, activation."},
     {"name": "codeview", "description": "Read-only code viewing: allowlist, redacted, no writes."},
+    {"name": "scan modes", "description": "Training lab versus real company with written permission."},
 ]
 
 app = FastAPI(title=settings.app_name, version="0.6.0",
@@ -124,6 +126,7 @@ app.include_router(crypto_router, prefix="/v1", tags=["crypto"])
 app.include_router(vorx_router, prefix="/v1", tags=["vorx"])
 app.include_router(trial_router, prefix="/v1", tags=["trial"])
 app.include_router(codeview_router, prefix="/v1", tags=["codeview"])
+app.include_router(scan_modes_router, prefix="/v1", tags=["scan modes"])
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 app.mount("/web", StaticFiles(directory=WEB_DIR), name="web")

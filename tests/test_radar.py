@@ -1,4 +1,4 @@
-"""Radar tests: fictional data only, alerts and isolation verified."""
+"""Radar tests: training-lab data only, alerts and isolation verified."""
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -41,14 +41,14 @@ def _seed_tasks(user_id, queued=0, failed=0, stale=0, old_minutes=0):
     now = datetime.now(timezone.utc)
     with SessionLocal() as db:
         for i in range(queued):
-            db.add(Task(user_id=user_id, instruction=f"مهمة وهمية {i}",
+            db.add(Task(user_id=user_id, instruction=f"مهمة تدريبية {i}",
                         status="queued",
                         created_at=now - timedelta(minutes=old_minutes)))
         for i in range(failed):
-            db.add(Task(user_id=user_id, instruction=f"فشل وهمي {i}",
+            db.add(Task(user_id=user_id, instruction=f"فشل تدريبي {i}",
                         status="failed", created_at=now))
         for i in range(stale):
-            db.add(Task(user_id=user_id, instruction=f"عالقة وهمية {i}",
+            db.add(Task(user_id=user_id, instruction=f"عالقة تدريبية {i}",
                         status="running",
                         created_at=now - timedelta(hours=3),
                         started_at=now - timedelta(hours=3)))
@@ -117,7 +117,7 @@ def test_scan_records_events_and_acknowledge():
     assert scan.status_code == 200
     codes = {a["code"] for a in scan.json()["alerts"]}
     assert {"queue_size", "failed_24h", "oldest_queued"} <= codes
-    assert "مهمة وهمية" not in scan.text
+    assert "مهمة تدريبية" not in scan.text
     events = client.get("/v1/radar/events", headers=headers).json()["events"]
     assert len(events) >= 3
     ack = client.post(f"/v1/radar/events/{events[0]['id']}/ack",

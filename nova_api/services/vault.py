@@ -205,7 +205,7 @@ def assess_secret_value(value: str, provider: str = "") -> dict:
     lowered = candidate.casefold()
     if any(marker in lowered for marker in
            ("sk-test", "test-", "example", "placeholder", "your-", "xxxx",
-            "changeme", "dummy", "sample")):
+            "changeme", "sample")):
         warn("looks_like_placeholder",
              "Value looks like a test or placeholder key, not a real "
              "provider key.",

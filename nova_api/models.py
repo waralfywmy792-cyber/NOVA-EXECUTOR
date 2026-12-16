@@ -322,6 +322,22 @@ class TrialActivation(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class ScanAuthorization(Base):
+    """Written permission record required before a real-company scan."""
+    __tablename__ = "nova_scan_authorizations"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("nova_users.id", ondelete="CASCADE"), index=True)
+    company_name: Mapped[str] = mapped_column(String(160))
+    target: Mapped[str] = mapped_column(String(320), index=True)
+    written_permission_reference: Mapped[str] = mapped_column(String(320))
+    scope: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False, server_default="active", index=True)
+    valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    valid_until: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 def model_inventory() -> list[dict]:
     """Table and column inventory for diagnostics, without any row data."""
     inventory = []

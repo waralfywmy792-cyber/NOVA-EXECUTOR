@@ -502,7 +502,7 @@
 <section id="stealth-section" class="card">
   <h2>STEALTH · نظام التخفي</h2>
   <p>الصق أي نص، وهنخفي الأسرار والبيانات الحساسة قبل العرض أو الحفظ.</p>
-  <textarea id="stealth-input" rows="4" placeholder="مثال وهمي: بريدي test@example.com وكلمة السر: demo1234"></textarea>
+  <textarea id="stealth-input" rows="4" placeholder="مثال تدريبي: بريدي test@example.com وكلمة السر: demo1234"></textarea>
   <button id="stealth-run" type="button">اخفي البيانات الحساسة</button>
   <pre id="stealth-output" aria-live="polite"></pre>
 </section>
@@ -550,7 +550,7 @@ document.getElementById('radar-scan').addEventListener('click', async () => {
 <section id="quickreply-section" class="card">
   <h2>QUICK REPLY · نظام الرد السريع</h2>
   <p>اكتب طلب قصير متكرر، وهنرد فوراً من القوالب المخزنة ونقيس زمن الرد.</p>
-  <input id="quickreply-input" type="text" maxlength="2000" placeholder="مثال وهمي: السلام عليكم">
+  <input id="quickreply-input" type="text" maxlength="2000" placeholder="مثال تدريبي: السلام عليكم">
   <button id="quickreply-run" type="button">رد بسرعة</button>
   <pre id="quickreply-output" aria-live="polite"></pre>
 </section>
@@ -576,8 +576,8 @@ document.getElementById('quickreply-run').addEventListener('click', async () => 
 
 <section id="crypto-section" class="card">
   <h2>ENCRYPTION · نظام التشفير</h2>
-  <p>شفر نص بمفتاحك الخاص، وفك تشفيره، ودوّر المفتاح. جرّب ببيانات وهمية بس.</p>
-  <textarea id="crypto-input" rows="3" placeholder="مثال وهمي: رسالة تجربة سرية"></textarea>
+  <p>شفر نص بمفتاحك الخاص، وفك تشفيره، ودوّر المفتاح. جرّب ببيانات مختبر تدريب بس.</p>
+  <textarea id="crypto-input" rows="3" placeholder="مثال تدريبي: رسالة تجربة سرية"></textarea>
   <button id="crypto-key" type="button">اعمل مفتاحي</button>
   <button id="crypto-encrypt" type="button">شفر</button>
   <button id="crypto-decrypt" type="button">فك التشفير</button>
@@ -619,9 +619,11 @@ document.getElementById('crypto-decrypt').addEventListener('click', async () => 
 
 <section id="vorx-section" class="card">
   <h2>VORX · النظام الرئيسي</h2>
-  <p>VORX بيربط الأنظمة: اكتب أمر مركب زي «نقي وشفر وامسح بالرادار» وهيتنفذ بالترتيب الآمن. جرّب ببيانات وهمية بس.</p>
+  <p>VORX بيربط الأنظمة: اكتب أمر مركب زي «نقي وشفر وامسح بالرادار» وهيتنفذ بالترتيب الآمن. جرّب ببيانات مختبر تدريب بس.</p>
+  <p><strong>وضع تدريب:</strong> للتعلم بس، في مختبر تدريب. ده فحص تدريب، في مختبر تدريب، مش فحص حقيقي.</p>
+  <p><strong>وضع حقيقي:</strong> للشركات الحقيقية، ولازم إذن مكتوب مسجل قبل أي فحص. من غير إذن: لا! هات إذن مكتوب الأول.</p>
   <input id="vorx-command" type="text" placeholder="مثال: نقي النص وشفره وامسح بالرادار">
-  <textarea id="vorx-text" rows="3" placeholder="مثال وهمي: كلمة السر: تجربة1234 وبريدي demo@example.com"></textarea>
+  <textarea id="vorx-text" rows="3" placeholder="مثال تدريبي: كلمة السر: تجربة1234 وبريدي demo@example.com"></textarea>
   <button id="vorx-board" type="button">لوحة الأنظمة</button>
   <button id="vorx-run" type="button">نفذ عبر VORX</button>
   <pre id="vorx-output" aria-live="polite"></pre>

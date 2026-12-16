@@ -4,7 +4,7 @@ Compatibility: ``POST /chat`` takes ``{messages, conversation_id?}``
 and returns ``{reply, model, conversation_id}``; stored history is the
 source of truth, so assistant turns cannot be forged into a conversation.
 Natural-language turns may be handled locally (quick reply, VORX
-inspection, fictional lab scan, secret refusal) before any AI provider.
+inspection, training-lab lab scan, secret refusal) before any AI provider.
 """
 import math
 from datetime import datetime, timedelta, timezone

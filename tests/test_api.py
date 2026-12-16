@@ -79,11 +79,11 @@ def test_tasks_and_chat_require_authentication():
 
 def test_chat_history_is_persisted_and_scoped_to_user(monkeypatch):
     calls = []
-    async def fake_reply(messages, api_key=None, system_prompt=None):
+    async def stub_reply(messages, api_key=None, system_prompt=None):
         calls.append(messages)
         return f"saved reply {len(calls)}"
     monkeypatch.setattr(settings, "ai_provider", "openai")
-    monkeypatch.setattr("nova_api.routes.chat.generate_reply", fake_reply)
+    monkeypatch.setattr("nova_api.routes.chat.generate_reply", stub_reply)
     owner = signed_in_client()
     other = signed_in_client()
     first = client.post("/v1/chat", headers=owner, json={
@@ -217,15 +217,15 @@ def test_workspace_endpoints_require_auth_and_isolate_users():
     )["preferences"]["language"] == "ar"
 
 
-def _fake_chat(monkeypatch):
-    async def fake_reply(messages, api_key=None, system_prompt=None):
+def _stub_chat(monkeypatch):
+    async def stub_reply(messages, api_key=None, system_prompt=None):
         return "رد تجريبي"
     monkeypatch.setattr(settings, "ai_provider", "openai")
-    monkeypatch.setattr("nova_api.routes.chat.generate_reply", fake_reply)
+    monkeypatch.setattr("nova_api.routes.chat.generate_reply", stub_reply)
 
 
 def test_conversation_duplicate_export_truncate_stats_and_bulk_delete(monkeypatch):
-    _fake_chat(monkeypatch)
+    _stub_chat(monkeypatch)
     owner, stranger = signed_in_client(), signed_in_client()
     first = client.post("/v1/chat", headers=owner, json={"messages": [
         {"role": "user", "content": "مفتاحي sk-1234567890abcdef سري"}]})
@@ -276,7 +276,7 @@ def test_conversation_duplicate_export_truncate_stats_and_bulk_delete(monkeypatc
 
 
 def test_chat_uses_saved_preferences_only_as_defaults(monkeypatch):
-    _fake_chat(monkeypatch)
+    _stub_chat(monkeypatch)
     headers = signed_in_client()
     client.post("/v1/memory", headers=headers, json={
         "title": "مشروع", "content": "اسم المشروع نوفا"})

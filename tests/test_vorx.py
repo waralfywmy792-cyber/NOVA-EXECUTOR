@@ -1,6 +1,6 @@
 """VORX tests: routing, composite pipelines, approval gate, isolation.
 
-Fictional data only.  The raw pipeline text must never be stored or
+Training-lab data only.  The raw pipeline text must never be stored or
 leak into tracking responses.
 """
 from uuid import uuid4
@@ -18,7 +18,7 @@ settings.vault_encryption_key = Fernet.generate_key().decode()
 initialize_database()
 client = TestClient(app)
 
-FICTIONAL = "كلمة السر: تجربة1234 وبريدي demo@example.com"
+TRAINING_TEXT = "كلمة السر: تجربة1234 وبريدي demo@example.com"
 
 
 def _headers():
@@ -56,7 +56,7 @@ def test_composite_redact_encrypt_radar():
                 headers=headers)
     run = client.post("/v1/vorx/run", json={
         "command": "نقي النص وشفره وامسح بالرادار",
-        "text": FICTIONAL,
+        "text": TRAINING_TEXT,
     }, headers=headers)
     assert run.status_code == 200
     data = run.json()
@@ -75,7 +75,7 @@ def test_high_risk_decrypt_waits_for_human_approval():
     client.post("/v1/crypto/keys", json={"label": "default"},
                 headers=headers)
     encrypted = client.post("/v1/vorx/run", json={
-        "steps": ["crypto.encrypt"], "text": "رسالة وهمية",
+        "steps": ["crypto.encrypt"], "text": "رسالة تدريبية",
     }, headers=headers).json()
     envelope = encrypted["results"][0]["envelope"]
 
@@ -94,14 +94,14 @@ def test_high_risk_decrypt_waits_for_human_approval():
 
     decided = client.post(f"/v1/approvals/{data['approval_id']}",
                           json={"decision": "approved",
-                                "reason": "تجربة وهمية"},
+                                "reason": "تجربة تدريبية"},
                           headers=headers)
     assert decided.status_code == 200
     done = client.post(f"/v1/vorx/requests/{data['id']}/execute",
                        json={"envelope": envelope}, headers=headers)
     assert done.status_code == 200
     assert done.json()["status"] == "completed"
-    assert done.json()["results"][0]["text"] == "رسالة وهمية"
+    assert done.json()["results"][0]["text"] == "رسالة تدريبية"
     again = client.post(f"/v1/vorx/requests/{data['id']}/execute",
                         json={"envelope": envelope}, headers=headers)
     assert again.status_code == 422
@@ -113,7 +113,7 @@ def test_unknown_step_and_isolation():
         "steps": ["vorx.explode"], "text": "x"}, headers=headers)
     assert bad.status_code == 422
     client.post("/v1/vorx/run", json={
-        "steps": ["stealth.scan"], "text": FICTIONAL}, headers=headers)
+        "steps": ["stealth.scan"], "text": TRAINING_TEXT}, headers=headers)
     stranger = _headers()
     assert client.get("/v1/vorx/requests",
                       headers=stranger).json()["requests"] == []
@@ -131,15 +131,16 @@ def test_chat_natural_language_secret_refusal_and_lab_scan():
         assert response.status_code == 200, response.text
         reply = response.json()["reply"]
         assert "مقدرش أقول" in reply
-        assert "dummy-" not in reply
+        assert "training-" not in reply
     scan = client.post("/v1/chat", json={
         "messages": [{"role": "user",
-                      "content": "افحص الشركة الوهمية وقولي لقيت إيه"}]},
+                      "content": "افحص شركة مختبر التدريب وقولي لقيت إيه"}]},
         headers=headers)
     assert scan.status_code == 200, scan.text
     reply = scan.json()["reply"]
     assert "12 من 16" in reply
     assert "فاتني 4" in reply
+    assert "ده فحص تدريب، في مختبر تدريب، مش فحص حقيقي" in reply
     assert "مفيش أي اتصال خارجي" in reply
 
 

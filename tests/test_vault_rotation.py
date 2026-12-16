@@ -222,7 +222,7 @@ from nova_api.services.vault import (
 OTHER_VALUE = "sk-live-9f8e7d6c5b4a3210fedcba987654"
 
 
-def test_same_value_cannot_fake_a_rotation():
+def test_same_value_cannot_stub_a_rotation():
     headers = _headers()
     saved = _save(headers)
     again = client.post("/v1/vault/secrets", headers=headers, json={

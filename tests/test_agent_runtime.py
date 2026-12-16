@@ -4,10 +4,10 @@ from nova_api.agents import runtime
 @pytest.mark.asyncio
 async def test_pipeline_runs_brain_specialist_and_shadow(monkeypatch):
     calls = []
-    async def fake_generate(messages, api_key=None, system_prompt=None):
+    async def stub_generate(messages, api_key=None, system_prompt=None):
         calls.append({"messages":messages,"prompt":system_prompt})
         return f"stage-{len(calls)}"
-    monkeypatch.setattr(runtime, "generate_reply", fake_generate)
+    monkeypatch.setattr(runtime, "generate_reply", stub_generate)
     result = await runtime.run_agent_pipeline("Research renewable energy", api_key="private-key")
     assert len(calls) == 3
     assert [agent["key"] for agent in result["agents"]] == ["brain", "research", "shadow"]
@@ -22,10 +22,10 @@ from nova_api.agents.planner import plan, validate_plan
 @pytest.mark.asyncio
 async def test_pipeline_picks_code_specialist_and_stays_analysis_only(monkeypatch):
     prompts = []
-    async def fake_generate(messages, api_key=None, system_prompt=None):
+    async def stub_generate(messages, api_key=None, system_prompt=None):
         prompts.append(system_prompt)
         return "analysis"
-    monkeypatch.setattr(runtime, "generate_reply", fake_generate)
+    monkeypatch.setattr(runtime, "generate_reply", stub_generate)
     result = await runtime.run_agent_pipeline(
         "Fix this Python bug and delete the old file", api_key="secret-key")
     assert [agent["key"] for agent in result["agents"]] == [
@@ -36,9 +36,9 @@ async def test_pipeline_picks_code_specialist_and_stays_analysis_only(monkeypatc
 
 @pytest.mark.asyncio
 async def test_pipeline_general_question_uses_analyst(monkeypatch):
-    async def fake_generate(messages, api_key=None, system_prompt=None):
+    async def stub_generate(messages, api_key=None, system_prompt=None):
         return "answer"
-    monkeypatch.setattr(runtime, "generate_reply", fake_generate)
+    monkeypatch.setattr(runtime, "generate_reply", stub_generate)
     result = await runtime.run_agent_pipeline("hello there", api_key="k")
     assert [agent["key"] for agent in result["agents"]] == [
         "brain", "analyst", "shadow"]
@@ -112,10 +112,10 @@ async def test_pipeline_stage_timeout_is_transient_and_bounded(monkeypatch):
 @pytest.mark.asyncio
 async def test_pipeline_multi_specialist_and_evaluation(monkeypatch):
     seen_prompts = []
-    async def fake(messages, api_key=None, system_prompt=None):
+    async def stub(messages, api_key=None, system_prompt=None):
         seen_prompts.append(system_prompt)
         return _GOOD
-    monkeypatch.setattr(runtime, "generate_reply", fake)
+    monkeypatch.setattr(runtime, "generate_reply", stub)
     result = await runtime.run_agent_pipeline(
         "ابحث عن مكتبة ثم اكتب كود يستخدمها", max_specialists=2,
         retry_delay_seconds=0)
@@ -133,9 +133,9 @@ async def test_pipeline_multi_specialist_and_evaluation(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_pipeline_explicit_specialists_and_approval_flag(monkeypatch):
-    async def fake(messages, api_key=None, system_prompt=None):
+    async def stub(messages, api_key=None, system_prompt=None):
         return _GOOD
-    monkeypatch.setattr(runtime, "generate_reply", fake)
+    monkeypatch.setattr(runtime, "generate_reply", stub)
     result = await runtime.run_agent_pipeline(
         "احجز موقع", specialists=["browser"], retry_delay_seconds=0)
     browser = result["agents"][1]
@@ -515,12 +515,12 @@ async def test_run_specialists_parallel_order_and_context(monkeypatch):
 
     calls = []
 
-    async def fake_generate(messages, api_key=None, system_prompt=None):
+    async def stub_generate(messages, api_key=None, system_prompt=None):
         calls.append(system_prompt)
         await _asyncio.sleep(0.01)
         return _GOOD
 
-    monkeypatch.setattr(runtime, "generate_reply", fake_generate)
+    monkeypatch.setattr(runtime, "generate_reply", stub_generate)
     stages = await runtime.run_specialists_parallel(
         "ابحث وحلل واكتب كود", ["research", "coder", "analyst"],
         retry_delay_seconds=0)

@@ -24,12 +24,12 @@ def signed_in():
 async def test_worker_claims_and_completes_scheduled_task(monkeypatch):
     monkeypatch.setattr(settings, "ai_provider", "openai")
     monkeypatch.setattr(settings, "ai_api_key", "test-server-key-for-worker")
-    async def fake_pipeline(instruction, api_key=None):
+    async def stub_pipeline(instruction, api_key=None):
         assert api_key == "test-server-key-for-worker"
         return {"pipeline":"worker-test","agents":[
             {"key":"brain","output":"plan"},{"key":"analyst","output":"analysis"},
             {"key":"shadow","output":"review"}],"external_actions_executed":False}
-    monkeypatch.setattr("nova_api.worker.run_agent_pipeline", fake_pipeline)
+    monkeypatch.setattr("nova_api.worker.run_agent_pipeline", stub_pipeline)
     headers = signed_in()
     task = client.post("/v1/tasks",headers=headers,json={"instruction":"Analyze public information"}).json()
     queued = client.post(f"/v1/tasks/{task['id']}/run",headers=headers)
@@ -340,11 +340,11 @@ async def test_worker_notifies_owner_and_batch_processes(monkeypatch):
     monkeypatch.setattr(settings, "ai_provider", "openai")
     monkeypatch.setattr(settings, "ai_api_key", "test-server-key-for-worker")
 
-    async def fake_pipeline(instruction, api_key=None):
+    async def stub_pipeline(instruction, api_key=None):
         return {"pipeline": "batch-test",
                 "agents": [{"key": "brain", "output": "ok"}],
                 "external_actions_executed": False}
-    monkeypatch.setattr("nova_api.worker.run_agent_pipeline", fake_pipeline)
+    monkeypatch.setattr("nova_api.worker.run_agent_pipeline", stub_pipeline)
     from nova_api.worker import drain_queue
 
     headers = signed_in()
@@ -438,10 +438,10 @@ def test_worker_retry_plan_queue_age_stuck_and_capacity():
         assert capacity["stale_running"] >= 1
         row.status = "cancelled"
         db.commit()
-    fake = SimpleNamespace(
+    stub = SimpleNamespace(
         id="x", status="failed", attempts=99, available_at=None,
         created_at=now, priority=0)
-    exhausted = retry_plan_for_task(fake, now)
+    exhausted = retry_plan_for_task(stub, now)
     assert exhausted["attempts_left"] == 0
     assert exhausted["will_retry_on_failure"] is False
 

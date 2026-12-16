@@ -188,7 +188,7 @@ from nova_api.services.auth import (
     read_access_token_claims,
     summarize_session_risks,
     verify_password,
-    verify_password_or_dummy,
+    verify_password_with_timing_guard,
 )
 
 
@@ -254,8 +254,8 @@ def test_verify_password_rejects_malformed_stored_hashes():
                       "scrypt$" + _b64(b"s" * 16) + "$" + _b64(b"x" * 10),
                       None, 42):
         assert verify_password("whatever", malformed) is False
-    assert verify_password_or_dummy("whatever", None) is False
-    assert verify_password_or_dummy(
+    assert verify_password_with_timing_guard("whatever", None) is False
+    assert verify_password_with_timing_guard(
         "correct horse battery staple 9!", stored) is True
     with pytest.raises(ValueError):
         hash_password("x" * 2000)

@@ -65,14 +65,14 @@ def _secret() -> bytes:
 # verifies against it when the account does not exist, so "no such user"
 # costs the same time as "wrong password" and cannot be told apart by
 # timing the response (account enumeration).
-_DUMMY_HASH = hash_password(secrets.token_urlsafe(32))
+_TIMING_GUARD_HASH = hash_password(secrets.token_urlsafe(32))
 
 
-def verify_password_or_dummy(password: str, stored: str | None) -> bool:
+def verify_password_with_timing_guard(password: str, stored: str | None) -> bool:
     """Verify, spending equal scrypt time when there is no stored hash."""
     if not stored:
         verify_password(password if isinstance(password, str) else "",
-                        _DUMMY_HASH)
+                        _TIMING_GUARD_HASH)
         return False
     return verify_password(password, stored)
 
