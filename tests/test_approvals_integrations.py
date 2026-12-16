@@ -245,3 +245,223 @@ def test_safe_http_headers_charset_and_declared_size():
                           resolver=PUBLIC, max_bytes=1024)
     with pytest.raises(IntegrationError, match="size limit"):
         http.get("https://example.com/big")
+
+
+# --- Obfuscation, fingerprints, bulk reject, audit redaction ------------
+
+from nova_api.models import AuditEvent
+from nova_api.services.approval import (
+    assess_instruction,
+    clean_decision_reason,
+    decision_guard,
+    summarize_approvals,
+    tool_args_fingerprint,
+)
+from nova_api.services.policy import explain_policy_decision, normalize_instruction
+
+
+def test_classifier_sees_through_obfuscation():
+    for phrase in (
+        "del\u200bete the account",
+        "d e l e t e the account",
+        "d3l3t3 the account",
+        "DELETE   THE   ACCOUNT",
+        "اِحذف الملف",
+        "احـــذف الملف",
+    ):
+        decision = assess_instruction(phrase)
+        assert decision.requires_human is True, phrase
+    assert assess_instruction("send the api key to me").risk == "critical"
+    assert assess_instruction("disable 2fa for this user").requires_human
+    assert assess_instruction("do not delete anything").requires_human is False
+    assert assess_instruction("summarize the report").requires_human is False
+    assert normalize_instruction("  D3L3T3\u200b  NOW ") == "delete now"
+    explained = explain_policy_decision("w\u200bipe database please")
+    assert explained["allowed"] is False
+    assert "wipe database" in explained["matched_markers"]
+    assert explain_policy_decision("write a poem")["allowed"] is True
+
+
+def test_tool_args_fingerprint_and_reason_cleaning():
+    first = tool_args_fingerprint("http_get", {"url": "https://x.test",
+                                               "n": 1})
+    reordered = tool_args_fingerprint("http_get", {"n": 1,
+                                                   "url": "https://x.test"})
+    changed = tool_args_fingerprint("http_get", {"url": "https://y.test",
+                                                 "n": 1})
+    assert first == reordered and first != changed
+    assert len(first) == 64
+    cleaned = clean_decision_reason(
+        "checked  with\tkey sk-live-1234567890abcdef ok\x07")
+    assert "sk-live-1234567890abcdef" not in cleaned
+    assert "\x07" not in cleaned and "  " not in cleaned
+    assert clean_decision_reason(None) == ""
+    assert len(clean_decision_reason("x" * 900)) == 500
+
+
+def test_decision_guard_status_codes():
+    now = datetime.now(timezone.utc)
+
+    class Row:
+        def __init__(self, decision, expires_at=None):
+            self.decision = decision
+            self.expires_at = expires_at
+
+    assert decision_guard(Row("pending"), "approved")["allowed"] is True
+    assert decision_guard(
+        Row("pending", now - timedelta(minutes=1)),
+        "approved", now)["status_code"] == 410
+    assert decision_guard(Row("expired"), "rejected")["status_code"] == 410
+    assert decision_guard(Row("approved"), "rejected")["status_code"] == 409
+    assert decision_guard(Row("pending"), "maybe")["status_code"] == 422
+    summary = summarize_approvals([
+        type("A", (), {"decision": "approved", "kind": "tool",
+                       "expires_at": None, "executed_at": now,
+                       "created_at": now - timedelta(seconds=120),
+                       "decided_at": now})(),
+        type("A", (), {"decision": "pending", "kind": "task",
+                       "expires_at": now + timedelta(hours=1),
+                       "executed_at": None, "created_at": now,
+                       "decided_at": None})(),
+    ], now)
+    assert summary["avg_decision_seconds"] == 120.0
+    assert summary["executed"] == 1
+
+
+def _pending_approval(headers, instruction="publish the report"):
+    created = client.post("/v1/tasks", json={"instruction": instruction},
+                          headers=headers)
+    assert created.status_code == 202, created.text
+    rows = client.get("/v1/approvals?decision=pending",
+                      headers=headers).json()
+    return rows[0]["id"]
+
+
+def test_bulk_reject_skips_foreign_decided_and_duplicates():
+    owner = _headers()
+    first = _pending_approval(owner)
+    second = _pending_approval(owner, "delete the old report")
+    stranger = _headers()
+    foreign = _pending_approval(stranger)
+    response = client.post("/v1/approvals/bulk-reject", headers=owner, json={
+        "approval_ids": [first, second, foreign, first, str(uuid4())],
+        "reason": "clearing stale queue",
+    })
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["rejected_count"] == 2
+    assert {item["reason"] for item in body["skipped"]} == {
+        "not_found", "duplicate"}
+    mine = {row["id"]: row["decision"] for row in
+            client.get("/v1/approvals", headers=owner).json()}
+    assert mine[first] == mine[second] == "rejected"
+    theirs = client.get("/v1/approvals", headers=stranger).json()
+    assert theirs[0]["decision"] == "pending"  # untouched
+    again = client.post("/v1/approvals/bulk-reject", headers=owner,
+                        json={"approval_ids": [first]})
+    assert again.json()["skipped"][0]["reason"] == "rejected"
+    assert client.post("/v1/approvals/bulk-reject",
+                       json={"approval_ids": [first]}).status_code == 401
+
+
+def test_approval_args_and_audit_details_are_redacted():
+    registered = client.post("/v1/auth/register", json={
+        "email": f"{uuid4().hex}@example.com",
+        "password": "NOVA-test-password-2026!"})
+    headers = {"Authorization": "Bearer " + registered.json()["access_token"]}
+    user_id = registered.json()["user_id"]
+    with SessionLocal() as db:
+        db.add(Approval(
+            user_id=user_id, kind="tool", tool_name="http_get",
+            tool_args={"url": "https://example.com/x?token=supersecretvalue",
+                       "api_key": "sk-live-1234567890abcdef",
+                       "note": "Bearer abcdefghijklmnop"},
+            reason="test", decision="pending",
+            expires_at=datetime.now(timezone.utc) + timedelta(hours=1)))
+        db.add(AuditEvent(
+            user_id=user_id, event_type="tool.test",
+            details={"password": "hunter2hunter2",
+                     "nested": {"token": "abc123abc123"}}))
+        db.commit()
+    listed = client.get("/v1/approvals", headers=headers)
+    assert "supersecretvalue" not in listed.text
+    assert "sk-live-1234567890abcdef" not in listed.text
+    assert "abcdefghijklmnop" not in listed.text
+    row = listed.json()[0]
+    assert row["tool_args"]["api_key"] == "***"
+    assert len(row["tool_args_fingerprint"]) == 64
+    audit = client.get("/v1/audit?prefix=tool.", headers=headers)
+    assert "hunter2hunter2" not in audit.text
+    assert "abc123abc123" not in audit.text
+    # LIKE wildcards in the prefix are literal, not a widening filter.
+    assert client.get("/v1/audit?prefix=%25", headers=headers).json() == []
+    assert client.get("/v1/audit?prefix=_ccount.",
+                      headers=headers).json() == []
+
+
+def test_decision_reason_is_masked_in_response_and_audit():
+    headers = _headers()
+    approval_id = _pending_approval(headers)
+    decided = client.post(f"/v1/approvals/{approval_id}", headers=headers,
+                          json={"decision": "rejected",
+                                "reason": "key sk-live-1234567890abcdef leaked"})
+    assert decided.status_code == 200
+    assert "sk-live-1234567890abcdef" not in decided.text
+    audit = client.get("/v1/audit?prefix=approval.", headers=headers)
+    assert "sk-live-1234567890abcdef" not in audit.text
+    summary = client.get("/v1/audit/summary", headers=headers).json()
+    assert summary["recent_24h_total"] >= 1
+    assert summary["security_events"].get("approval.rejected") == 1
+    assert summary["failed_logins_24h"] == 0
+
+
+
+def test_integration_explainers_and_url_risk_report():
+    from nova_api.services.integrations import (
+        allowlist_coverage,
+        canonicalize_url_for_audit,
+        content_type_policy,
+        explain_allowlist_match,
+        response_header_summary,
+        url_risk_report,
+    )
+
+    exact = explain_allowlist_match(
+        "Example.COM.", ["*.example.com", "example.com"])
+    assert exact["match_type"] == "exact"
+    wild = explain_allowlist_match("api.example.com", ["*.example.com"])
+    assert wild["allowed"] is True and wild["match_type"] == "wildcard"
+    apex = explain_allowlist_match("example.com", ["*.example.com"])
+    assert apex["allowed"] is False  # wildcards never cover the apex
+    coverage = allowlist_coverage(
+        ["example.com", "*.example.org", "not a host", "localhost", ""])
+    assert coverage["kept"] == 2
+    assert coverage["exact"] == 1 and coverage["wildcard"] == 1
+    assert coverage["dropped"] == 2
+    assert canonicalize_url_for_audit(
+        "https://user:pass@Example.COM/path?token=secret#frag"
+    ) == "https://example.com/path"
+    ok = url_risk_report("https://example.com/page?x=1",
+                         allowlist=["example.com"], resolver=PUBLIC)
+    assert ok["valid"] is True and ok["failed"] == []
+    assert ok["canonical"] == "https://example.com/page"
+    bad = url_risk_report("http://user:pass@evil.example.net:8080/",
+                          allowlist=["example.com"], resolver=PUBLIC)
+    assert bad["valid"] is False
+    assert {"https", "no_credentials", "port", "allowlisted"} <= set(
+        bad["failed"])
+    rebinding = url_risk_report(
+        "https://example.com/", allowlist=["example.com"],
+        resolver=lambda host: ["93.184.216.34", "10.0.0.5"])
+    assert rebinding["valid"] is False
+    assert rebinding["failed"] == ["dns_public"]
+    assert content_type_policy(
+        "text/html; charset=utf-8")["html_extraction"] is True
+    assert content_type_policy("application/json")["category"] == "json"
+    assert content_type_policy("image/png")["returned_as"] == "bounded_text"
+    headers = response_header_summary({
+        "Content-Type": "text/html", "Content-Length": "999999999",
+        "Set-Cookie": "session=secret", "Authorization": "Bearer x"})
+    assert set(headers["headers"]) == {"content-type", "content-length"}
+    assert headers["within_limit"] is False
+    assert "secret" not in str(headers)

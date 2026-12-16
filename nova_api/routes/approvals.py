@@ -5,7 +5,7 @@ and every step (requested, decided, expired, executed) hits the audit log.
 Approving a task only queues it; approving a tool lets it run exactly once
 through POST /approvals/{id}/execute.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -19,11 +19,15 @@ from nova_api.services.approval import (
     approval_seconds_left,
     can_decide,
     can_execute,
+    clean_decision_reason,
+    decision_guard,
     expiry_state,
     is_expired,
     summarize_approvals,
+    tool_args_fingerprint,
 )
 from nova_api.services.dependencies import current_user
+from nova_api.services.policy import redact_sensitive, validate_tool_args_shape
 from nova_api.services.tools import ToolError, run_tool
 
 router = APIRouter()
@@ -85,7 +89,12 @@ def _public(db: Session, approval: Approval) -> dict:
         "task_id": approval.task_id,
         "instruction": instruction,
         "tool_name": approval.tool_name,
-        "tool_args": approval.tool_args or {},
+        # Arguments are shown so the human knows what they approve,
+        # but credential-shaped values inside them stay masked.
+        "tool_args": redact_sensitive(approval.tool_args or {}),
+        "tool_args_fingerprint": tool_args_fingerprint(
+            approval.tool_name, approval.tool_args or {})
+        if approval.kind == "tool" else None,
         "reason": approval.reason,
         "decision": approval.decision,
         "decision_reason": approval.decision_reason,
@@ -175,6 +184,62 @@ def expire_sweep(user: User = Depends(current_user),
     return {"expired": expired}
 
 
+class BulkRejectRequest(BaseModel):
+    approval_ids: list[UUID] = Field(min_length=1, max_length=50)
+    reason: str = Field(default="", max_length=500)
+
+
+@router.post("/approvals/bulk-reject")
+def bulk_reject_approvals(
+    payload: BulkRejectRequest,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """Reject several pending approvals at once (never bulk-approve).
+
+    Clearing a queue of stale requests is safe to batch; granting
+    high-impact actions is not, so only rejection is offered. Items
+    that are not the caller's, already decided, or expired are
+    skipped and reported, never silently acted on.
+    """
+    _sweep_expired(db, user)
+    reason = clean_decision_reason(payload.reason)
+    rejected, skipped = [], []
+    seen: set[str] = set()
+    for approval_id in payload.approval_ids:
+        key = str(approval_id)
+        if key in seen:
+            skipped.append({"id": key, "reason": "duplicate"})
+            continue
+        seen.add(key)
+        try:
+            approval = _own(db, user, key)
+        except HTTPException:
+            skipped.append({"id": key, "reason": "not_found"})
+            continue
+        guard = decision_guard(approval, "rejected")
+        if not guard["allowed"]:
+            skipped.append({"id": key, "reason": approval.decision})
+            continue
+        approval.decision = "rejected"
+        approval.decision_reason = reason
+        approval.decided_at = datetime.now(timezone.utc)
+        if approval.task_id:
+            task = db.get(Task, approval.task_id)
+            if task and task.status == "awaiting_approval":
+                task.status = "rejected"
+        db.add(AuditEvent(
+            user_id=user.id, task_id=approval.task_id,
+            event_type="approval.rejected",
+            details={"approval_id": approval.id, "kind": approval.kind,
+                     "tool": approval.tool_name, "reason": reason,
+                     "bulk": True}))
+        rejected.append(key)
+    db.commit()
+    return {"rejected": rejected, "skipped": skipped,
+            "rejected_count": len(rejected)}
+
+
 @router.get("/approvals/{approval_id}")
 def get_approval(approval_id: UUID, user: User = Depends(current_user),
                  db: Session = Depends(get_db)):
@@ -191,12 +256,12 @@ def decide_approval(
 ):
     _sweep_expired(db, user)
     approval = _own(db, user, str(approval_id))
-    if approval.decision == "expired":
-        raise HTTPException(status_code=410, detail="This approval has expired.")
-    if approval.decision != "pending":
-        raise HTTPException(status_code=409, detail="This approval has already been decided.")
+    guard = decision_guard(approval, payload.decision)
+    if not guard["allowed"]:
+        raise HTTPException(
+            status_code=guard["status_code"], detail=guard["message"])
     approval.decision = payload.decision
-    approval.decision_reason = payload.reason.strip()
+    approval.decision_reason = clean_decision_reason(payload.reason)
     approval.decided_at = datetime.now(timezone.utc)
     task_status = None
     if approval.task_id:
@@ -208,7 +273,10 @@ def decide_approval(
         user_id=user.id, task_id=approval.task_id,
         event_type=f"approval.{payload.decision}",
         details={"approval_id": approval.id, "kind": approval.kind,
-                 "tool": approval.tool_name, "reason": approval.decision_reason},
+                 "tool": approval.tool_name, "reason": approval.decision_reason,
+                 "tool_args_fingerprint": tool_args_fingerprint(
+                     approval.tool_name, approval.tool_args or {})
+                 if approval.kind == "tool" else None},
     ))
     db.commit()
     return {
@@ -247,7 +315,9 @@ def execute_approved_tool(
         db.commit()
         raise HTTPException(status_code=410, detail="This approval has expired.")
     try:
-        result = run_tool(approval.tool_name, approval.tool_args or {}, approved=True)
+        # Stored arguments are re-validated, not trusted as stored.
+        args = validate_tool_args_shape(approval.tool_args or {})
+        result = run_tool(approval.tool_name, args, approved=True)
     except ToolError as exc:
         db.add(AuditEvent(
             user_id=user.id, event_type="tool.failed",
@@ -260,7 +330,9 @@ def execute_approved_tool(
     db.add(AuditEvent(
         user_id=user.id, event_type="tool.executed",
         details={"tool": approval.tool_name, "approval_id": approval.id,
-                 "permission": result["permission"]},
+                 "permission": result["permission"],
+                 "tool_args_fingerprint": tool_args_fingerprint(
+                     approval.tool_name, approval.tool_args or {})},
     ))
     db.commit()
     return {"approval_id": approval.id, **result}
@@ -272,7 +344,12 @@ def _audit_query(user: User, event_type: str | None, prefix: str | None,
     if event_type:
         query = query.where(AuditEvent.event_type == event_type)
     if prefix:
-        query = query.where(AuditEvent.event_type.like(f"{prefix}%"))
+        # Escape LIKE wildcards: a prefix is a literal prefix, so "%"
+        # or "_" from a caller must not widen the filter.
+        escaped = prefix.replace("\\", "\\\\").replace("%", "\\%") \
+            .replace("_", "\\_")
+        query = query.where(
+            AuditEvent.event_type.like(f"{escaped}%", escape="\\"))
     if task_id:
         query = query.where(AuditEvent.task_id == task_id)
     return query
@@ -295,7 +372,9 @@ def list_audit(
         "id": row.id,
         "event_type": row.event_type,
         "task_id": row.task_id,
-        "details": row.details or {},
+        # Details are masked on the way out too: an older row written
+        # before redaction existed must not leak through this endpoint.
+        "details": redact_sensitive(row.details or {}),
         "created_at": row.created_at.isoformat(),
     } for row in rows]
 
@@ -321,6 +400,17 @@ def audit_summary(user: User = Depends(current_user),
         select(func.count(func.distinct(AuditEvent.task_id)))
         .where(AuditEvent.user_id == user.id,
                AuditEvent.task_id.is_not(None))) or 0
+    day_ago = datetime.now(timezone.utc) - timedelta(hours=24)
+    recent_rows = db.execute(
+        select(AuditEvent.event_type, func.count())
+        .where(AuditEvent.user_id == user.id,
+               AuditEvent.created_at >= day_ago)
+        .group_by(AuditEvent.event_type)).all()
+    recent_24h = {event: count for event, count in recent_rows}
+    security_events = {
+        event: count for event, count in by_type.items()
+        if event.startswith(("account.", "approval.", "vault."))
+    }
     return {
         "total": sum(by_type.values()),
         "by_event_type": dict(sorted(by_type.items(),
@@ -329,4 +419,89 @@ def audit_summary(user: User = Depends(current_user),
         "tasks_touched": tasks_touched,
         "first_event_at": min(firsts).isoformat() if firsts else None,
         "last_event_at": max(lasts).isoformat() if lasts else None,
+        "recent_24h": recent_24h,
+        "recent_24h_total": sum(recent_24h.values()),
+        "security_events": security_events,
+        "failed_logins_24h": recent_24h.get("account.login_failed", 0),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Audit export and security-event view.  Both are owner-scoped and pass
+# details through the same redaction as the audit list, so an old row
+# written before redaction existed still cannot leak a credential.
+# ---------------------------------------------------------------------------
+
+_SECURITY_PREFIXES = ("account.", "approval.", "vault.", "browser.",
+                      "sandbox.", "tool.")
+
+
+@router.get("/audit/export")
+def export_audit(
+    prefix: str | None = Query(default=None, max_length=80),
+    limit: int = Query(default=500, ge=1, le=1000),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """Portable copy of the caller's audit trail, redacted on the way out."""
+    rows = db.scalars(
+        _audit_query(user, None, prefix, None)
+        .order_by(AuditEvent.created_at.asc(), AuditEvent.id.asc())
+        .limit(limit)).all()
+    events = [{
+        "id": row.id,
+        "event_type": row.event_type,
+        "task_id": row.task_id,
+        "details": redact_sensitive(row.details or {}),
+        "created_at": row.created_at.isoformat(),
+    } for row in rows]
+    return {
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "count": len(events),
+        "prefix": prefix,
+        "truncated": len(events) >= limit,
+        "events": events,
+    }
+
+
+@router.get("/audit/security")
+def audit_security_events(
+    limit: int = Query(default=100, ge=1, le=500),
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """Recent security-relevant events plus per-prefix counts."""
+    rows = db.scalars(
+        select(AuditEvent)
+        .where(AuditEvent.user_id == user.id)
+        .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+        .limit(1000)).all()
+    security = [row for row in rows
+                if row.event_type.startswith(_SECURITY_PREFIXES)]
+    by_prefix: dict[str, int] = {}
+    for row in security:
+        head = row.event_type.split(".", 1)[0]
+        by_prefix[head] = by_prefix.get(head, 0) + 1
+    day_ago = datetime.now(timezone.utc) - timedelta(hours=24)
+
+    def aware(value):
+        return value if value.tzinfo else value.replace(
+            tzinfo=timezone.utc)
+
+    recent = [row for row in security if aware(row.created_at) >= day_ago]
+    return {
+        "events": [{
+            "id": row.id,
+            "event_type": row.event_type,
+            "task_id": row.task_id,
+            "details": redact_sensitive(row.details or {}),
+            "created_at": row.created_at.isoformat(),
+        } for row in security[:limit]],
+        "count": min(len(security), limit),
+        "total_security_events": len(security),
+        "by_prefix": by_prefix,
+        "recent_24h": len(recent),
+        "failed_logins_24h": sum(
+            1 for row in recent
+            if row.event_type == "account.login_failed"),
     }

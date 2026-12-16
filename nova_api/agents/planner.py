@@ -619,3 +619,180 @@ def validate_plan(result: dict) -> list[str]:
         if risk_rank(result["risk_level"]) < risk_rank(needed):
             errors.append("plan risk_level is below a step risk_level")
     return errors
+
+
+# ---------------------------------------------------------------------------
+# Dependency graph analysis: waves, dependents, schedule, comparison.
+# ---------------------------------------------------------------------------
+
+def dependency_layers(result: dict) -> list[list[int]]:
+    """Topological waves: steps in one wave may run in parallel.
+
+    Wave 0 has no dependencies; a step joins the first wave after all of
+    its dependencies.  Malformed graphs (missing/cyclic deps) degrade to
+    placing the leftover steps in a final wave rather than looping.
+    """
+    steps = result.get("steps") or []
+    placed: set[int] = set()
+    layers: list[list[int]] = []
+    remaining = [step["index"] for step in steps]
+    deps = {step["index"]: set(step.get("depends_on") or [])
+            for step in steps}
+    while remaining:
+        wave = [index for index in remaining if deps[index] <= placed]
+        if not wave:  # cycle or missing dependency: stop, report as-is
+            layers.append(sorted(remaining))
+            break
+        layers.append(sorted(wave))
+        placed.update(wave)
+        remaining = [index for index in remaining if index not in placed]
+    return layers
+
+
+def step_dependents(result: dict) -> dict[int, list[int]]:
+    """Reverse adjacency: step index -> steps directly waiting on it."""
+    dependents: dict[int, list[int]] = {
+        step["index"]: [] for step in result.get("steps") or []}
+    for step in result.get("steps") or []:
+        for dep in step.get("depends_on") or []:
+            if dep in dependents:
+                dependents[dep].append(step["index"])
+    return dependents
+
+
+def transitive_dependents(result: dict, index: int) -> list[int]:
+    """Every step that (in)directly waits on ``index``, sorted."""
+    dependents = step_dependents(result)
+    seen: set[int] = set()
+    stack = list(dependents.get(index, []))
+    while stack:
+        current = stack.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        stack.extend(dependents.get(current, []))
+    return sorted(seen)
+
+
+def blocked_step_indices(result: dict, completed, failed) -> list[int]:
+    """Unfinished steps that can never run because a dependency failed."""
+    done = {int(i) for i in completed}
+    dead = {int(i) for i in failed}
+    blocked = []
+    by_index = {s["index"]: s for s in result.get("steps") or []}
+    for step in result.get("steps") or []:
+        index = step["index"]
+        if index in done or index in dead:
+            continue
+        ancestors, stack = set(), list(step.get("depends_on") or [])
+        while stack:
+            current = stack.pop()
+            if current in ancestors:
+                continue
+            ancestors.add(current)
+            stack.extend(by_index.get(current, {}).get("depends_on") or [])
+        if ancestors & dead:
+            blocked.append(index)
+    return blocked
+
+
+def schedule_estimate(result: dict) -> dict:
+    """Wall-clock estimate: parallel waves vs. fully sequential.
+
+    Each wave costs its slowest step's timeout (steps in a wave run side
+    by side); the retry worst case multiplies every step by its attempt
+    budget.  These are budgets, not predictions of model latency.
+    """
+    steps = {step["index"]: step for step in result.get("steps") or []}
+    waves = []
+    for layer in dependency_layers(result):
+        timeouts = [int(steps[i].get("timeout_seconds") or 0) for i in layer]
+        waves.append({
+            "steps": layer,
+            "agents": [steps[i]["agent"] for i in layer],
+            "parallel": len(layer) > 1,
+            "timeout_seconds": max(timeouts, default=0),
+            "worst_case_seconds": max(
+                (int((steps[i].get("retry_policy") or {}).get(
+                    "worst_case_seconds", timeouts[pos]))
+                 for pos, i in enumerate(layer)), default=0),
+        })
+    sequential = sum(int(s.get("timeout_seconds") or 0)
+                     for s in steps.values())
+    parallel_total = sum(wave["timeout_seconds"] for wave in waves)
+    return {
+        "waves": waves,
+        "wave_count": len(waves),
+        "parallel_timeout_seconds": parallel_total,
+        "sequential_timeout_seconds": sequential,
+        "parallel_saving_seconds": sequential - parallel_total,
+        "worst_case_seconds": sum(w["worst_case_seconds"] for w in waves),
+        "critical_path": _critical_path(list(steps.values()))[0],
+    }
+
+
+def dependency_report(result: dict) -> list[str]:
+    """Arabic lines explaining what waits for what, wave by wave."""
+    steps = {step["index"]: step for step in result.get("steps") or []}
+    lines = []
+    for number, layer in enumerate(dependency_layers(result), start=1):
+        names = "، ".join(
+            f"{steps[i]['agent']} (خطوة {i})" for i in layer if i in steps)
+        mode = "بالتوازي" if len(layer) > 1 else "منفردة"
+        waits = sorted({dep for i in layer
+                        for dep in steps.get(i, {}).get("depends_on") or []})
+        suffix = (f" بعد اكتمال الخطوات {waits}" if waits
+                  else " بدون اعتماديات سابقة")
+        lines.append(f"الموجة {number}: {names} — {mode}{suffix}.")
+    blocked_note = ("توجد خطوات محمية بموافقة بشرية."
+                    if result.get("requires_approval") else
+                    "لا خطوات تحتاج موافقة بشرية.")
+    lines.append(blocked_note)
+    return lines
+
+
+def compare_plans(before: dict, after: dict) -> dict:
+    """Diff two plans (e.g. after the user edits the instruction)."""
+    def agents(p): return [a["key"] for a in p.get("agents") or []]
+    def intents(p): return list(p.get("intent_keys") or [])
+    from nova_api.agents.definitions import risk_rank
+    return {
+        "agents_added": [k for k in agents(after) if k not in agents(before)],
+        "agents_removed": [k for k in agents(before)
+                           if k not in agents(after)],
+        "intents_added": [k for k in intents(after)
+                          if k not in intents(before)],
+        "intents_removed": [k for k in intents(before)
+                            if k not in intents(after)],
+        "step_delta": len(after.get("steps") or [])
+                      - len(before.get("steps") or []),
+        "phase_delta": len(after.get("phases") or [])
+                       - len(before.get("phases") or []),
+        "risk_before": before.get("risk_level", "low"),
+        "risk_after": after.get("risk_level", "low"),
+        "risk_increased": risk_rank(after.get("risk_level", "low"))
+                          > risk_rank(before.get("risk_level", "low")),
+        "approval_newly_required": bool(after.get("requires_approval"))
+                                   and not before.get("requires_approval"),
+        "same_fingerprint": before.get("fingerprint")
+                            == after.get("fingerprint"),
+    }
+
+
+def acceptance_checklist(result: dict, completed=()) -> list[dict]:
+    """Acceptance criteria as a checklist tied to phases and progress."""
+    done = {int(index) for index in completed}
+    steps = result.get("steps") or []
+    checklist = []
+    for number, criterion in enumerate(
+            result.get("acceptance_criteria") or [], start=1):
+        owners = [step["index"] for step in steps
+                  if criterion in (step.get("acceptance_criteria") or [])]
+        checklist.append({
+            "number": number, "criterion": criterion,
+            "step_indices": owners,
+            "agents": sorted({steps[i]["agent"] for i in owners
+                              if i < len(steps)}),
+            "satisfied": bool(owners) and all(i in done for i in owners),
+        })
+    return checklist

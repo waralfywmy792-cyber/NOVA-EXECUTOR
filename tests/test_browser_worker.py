@@ -12,7 +12,7 @@ from nova_api.main import app
 from nova_api.models import Task
 from nova_api.services.browser import extract_page, fetch_page
 from nova_api.services.integrations import SafeHttpClient
-from nova_api.services.llm import AIProviderError
+from nova_api.services.llm import AIProviderUnavailableError
 from nova_api.worker import process_next_task, recover_stale_tasks, retry_delay_seconds
 
 settings.auth_secret = "test-only-secret-that-is-long-enough-123456"
@@ -136,7 +136,7 @@ async def test_worker_retry_sets_backoff(monkeypatch):
     monkeypatch.setattr(settings, "worker_max_attempts", 3)
 
     async def failing_pipeline(instruction, api_key=None):
-        raise AIProviderError("provider down")
+        raise AIProviderUnavailableError("provider down")
 
     monkeypatch.setattr("nova_api.worker.run_agent_pipeline", failing_pipeline)
     task_id = _scheduled_task(_user_id(), priority=10)
@@ -307,3 +307,89 @@ def test_browser_policy_and_validate_endpoints(monkeypatch):
     private = client.post("/v1/browser/validate", headers=headers,
                           json={"url": "https://127.0.0.1/admin"})
     assert private.status_code == 400
+
+
+
+def test_browser_batch_history_requests_and_cancel_isolation(monkeypatch):
+    monkeypatch.setattr(settings, "integration_allowed_hosts", "example.com")
+    monkeypatch.setattr("nova_api.routes.browser.dns_resolver",
+                        lambda host: ["93.184.216.34"])
+    owner = _headers()
+    stranger = _headers()
+    batch = client.post("/v1/browser/validate-batch", headers=owner, json={
+        "urls": ["https://example.com/a?token=secret",
+                 "https://example.com/a?token=secret",
+                 "https://evil.example.net/", "http://example.com/"]})
+    assert batch.status_code == 200
+    body = batch.json()
+    assert (body["valid"], body["invalid"], body["unique"]) == (1, 2, 3)
+    assert body["results"][1]["duplicate"] is True
+    assert body["fetched"] is False
+    denied = client.post("/v1/browser/fetch", headers=owner,
+                         json={"url": "https://example.com/page?x=1"})
+    assert denied.status_code == 403
+    approval_id = denied.json()["detail"]["approval_id"]
+    mine = client.get("/v1/browser/requests", headers=owner).json()
+    assert mine["pending"] == 1
+    assert mine["requests"][0]["host"] == "example.com"
+    assert "token" not in str(mine)
+    assert client.get("/v1/browser/requests",
+                      headers=stranger).json()["count"] == 0
+    foreign = client.post(
+        f"/v1/browser/requests/{approval_id}/cancel", headers=stranger)
+    assert foreign.status_code == 404
+    history = client.get("/v1/browser/history", headers=owner).json()
+    assert history["count"] >= 2
+    assert "secret" not in str(history)
+    assert client.get("/v1/browser/history",
+                      headers=stranger).json()["count"] == 0
+    cancelled = client.post(
+        f"/v1/browser/requests/{approval_id}/cancel", headers=owner)
+    assert cancelled.status_code == 200
+    assert cancelled.json()["decision"] == "rejected"
+    again = client.post(
+        f"/v1/browser/requests/{approval_id}/cancel", headers=owner)
+    assert again.status_code == 409
+    assert client.get("/v1/browser/requests?decision=bogus",
+                      headers=owner).status_code == 400
+
+
+def test_page_analysis_keywords_quality_markdown_and_compare():
+    from nova_api.services.browser import (
+        classify_links,
+        compare_pages,
+        extract_keywords,
+        page_quality_report,
+        page_to_markdown,
+    )
+
+    page = extract_page(
+        "<html><head><title>Nova Nova Guide</title></head><body>"
+        "<h1>Nova basics</h1><h2>Advanced nova</h2>"
+        "<p>nova executor nova sandbox guide</p>"
+        "<img src='/a.png'><form></form>"
+        "<a href='/x.pdf'>file</a> "
+        "<a href='https://other.example/y' rel='nofollow'>out</a>"
+        "</body></html>", "https://example.com/start")
+    page["url"] = "https://example.com/start"
+    links = classify_links(page)
+    assert links["counts"] == {"download": 1, "external": 1}
+    assert links["external_hosts"] == ["other.example"]
+    assert links["nofollow"] == 1
+    keywords = extract_keywords(page, limit=3)
+    assert keywords[0] == {"word": "nova", "count": 8}
+    quality = page_quality_report(page)
+    codes = {row["code"] for row in quality["issues"]}
+    assert {"missing_description", "forms_present",
+            "images_missing_alt"} <= codes
+    markdown = page_to_markdown(page, max_chars=500)
+    assert markdown.startswith("# Nova Nova Guide")
+    assert "## Links" in markdown
+    changed = dict(page, title="New title", word_count=99,
+                   headings=[{"level": 1, "text": "Different"}],
+                   links=[], text="different")
+    diff = compare_pages(page, changed)
+    assert diff["title_changed"] is True
+    assert diff["headings_added"] == ["Different"]
+    assert diff["links_removed"]
+    assert diff["word_count_delta"] == 99 - page["word_count"]

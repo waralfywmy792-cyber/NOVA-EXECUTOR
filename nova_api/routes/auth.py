@@ -20,26 +20,44 @@ from nova_api.models import (
     UserSession,
 )
 from nova_api.schemas.auth import (
+    AccountProfileResponse,
     AuthResponse,
     LoginRequest,
+    PasswordBatchCheckRequest,
+    PasswordBatchCheckResponse,
     PasswordCheckRequest,
     PasswordCheckResponse,
     PasswordPolicyResponse,
     RegisterRequest,
+    RevokeSessionsResponse,
+    RevokeStaleSessionsRequest,
+    summarise_password_batch,
 )
 from nova_api.services.auth import (
     access_token_expiry,
     access_token_fingerprint,
+    account_token_state,
     create_access_token_with_jti,
+    describe_access_token,
     enforce_password_policy,
     evaluate_password,
     hash_password,
+    login_throttle_decision,
+    normalize_email,
     parse_user_agent,
     password_policy,
     read_access_token_claims,
+    summarize_session_risks,
     verify_password,
+    verify_password_or_dummy,
 )
-from nova_api.services.dependencies import bearer, current_user, session_risk
+from nova_api.services.dependencies import (
+    bearer,
+    current_user,
+    revoke_stale_sessions,
+    session_counts,
+    session_risk,
+)
 from nova_api.services.email import (
     EmailDeliveryError,
     EmailNotConfigured,
@@ -107,17 +125,21 @@ def _check_login_throttle(db: Session, email: str, ip: str) -> None:
             LoginAttempt.created_at >= window_start,
         )
     ) or 0
-    if failures >= settings.login_max_failures or ip_failures >= settings.login_max_failures * 4:
+    decision = login_throttle_decision(
+        account_failures=failures, ip_failures=ip_failures,
+        max_failures=settings.login_max_failures,
+        lockout_minutes=settings.login_lockout_minutes)
+    if decision["blocked"]:
         raise HTTPException(
             status_code=429,
             detail="Too many failed sign-in attempts. Try again later.",
-            headers={"Retry-After": str(settings.login_lockout_minutes * 60)},
+            headers={"Retry-After": str(decision["retry_after_seconds"])},
         )
 
 
 @router.post("/auth/register", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, request: Request, db: Session = Depends(get_db)):
-    email = str(payload.email).strip().lower()
+    email = normalize_email(str(payload.email))
     enforce_password_policy(payload.password, email)
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
@@ -133,11 +155,15 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
 
 @router.post("/auth/login", response_model=AuthResponse)
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
-    email = str(payload.email).strip().lower()
+    email = normalize_email(str(payload.email))
     ip = _client_ip(request)
     _check_login_throttle(db, email, ip)
     user = db.scalar(select(User).where(User.email == email))
-    if not user or not user.is_active or not verify_password(payload.password, user.password_hash):
+    # Equal scrypt time for unknown accounts: response timing must not
+    # reveal whether the email is registered.
+    password_ok = verify_password_or_dummy(
+        payload.password, user.password_hash if user else None)
+    if not user or not user.is_active or not password_ok:
         db.add(LoginAttempt(email_hash=_hash(email), ip_hash=_hash(ip), succeeded=False))
         db.add(AuditEvent(
             user_id=user.id if user else None,
@@ -209,6 +235,93 @@ def logout_all(
         session.revoked_at = now
     db.add(AuditEvent(user_id=user.id, event_type="account.logout_all", details={}))
     db.commit()
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=12, max_length=128)
+
+
+@router.post("/auth/change-password", response_model=AuthResponse)
+def change_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    """Change the password, sign out everywhere, reissue this device.
+
+    The current password is required (a stolen token alone cannot lock
+    the owner out), the new one must pass policy and differ from the
+    old, every existing session is revoked, and a fresh token for this
+    device is returned so the owner is not signed out mid-flow.
+    """
+    if not verify_password(payload.current_password, user.password_hash):
+        db.add(AuditEvent(
+            user_id=user.id,
+            event_type="account.password_change_failed", details={}))
+        db.commit()
+        raise HTTPException(
+            status_code=401, detail="Current password is incorrect.")
+    enforce_password_policy(payload.new_password, user.email)
+    if verify_password(payload.new_password, user.password_hash):
+        raise HTTPException(
+            status_code=422,
+            detail="New password must differ from the current one.")
+    user.password_hash = hash_password(payload.new_password)
+    user.token_version = int(user.token_version or 0) + 1
+    now = datetime.now(timezone.utc)
+    revoked = 0
+    for session in db.scalars(select(UserSession).where(
+        UserSession.user_id == user.id, UserSession.revoked_at.is_(None)
+    )).all():
+        session.revoked_at = now
+        revoked += 1
+    # Outstanding reset/verify links die with the old password too.
+    for token_row in db.scalars(select(AccountToken).where(
+        AccountToken.user_id == user.id,
+        AccountToken.used_at.is_(None),
+    )).all():
+        token_row.used_at = now
+    token = _issue_token(db, user, request)
+    db.add(AuditEvent(
+        user_id=user.id, event_type="account.password_changed",
+        details={"sessions_revoked": revoked}))
+    db.commit()
+    return _response(user, token)
+
+
+@router.post("/auth/sessions/revoke-others")
+def revoke_other_sessions(
+    user: User = Depends(current_user),
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+    db: Session = Depends(get_db),
+):
+    """Revoke every session except the one making this request."""
+    current_jti = str(
+        read_access_token_claims(credentials.credentials).get("jti", ""))
+    now = datetime.now(timezone.utc)
+    revoked = 0
+    for session in db.scalars(select(UserSession).where(
+        UserSession.user_id == user.id, UserSession.revoked_at.is_(None)
+    )).all():
+        if session.jti != current_jti:
+            session.revoked_at = now
+            revoked += 1
+    db.add(AuditEvent(
+        user_id=user.id, event_type="account.sessions_revoked_others",
+        details={"sessions_revoked": revoked}))
+    db.commit()
+    return {"revoked": revoked, "current_session_kept": True}
+
+
+@router.get("/auth/token")
+def describe_token(
+    user: User = Depends(current_user),
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+):
+    """Timing/fingerprint metadata for the caller's own token only."""
+    return describe_access_token(credentials.credentials)
 
 
 # --- Sessions / devices -------------------------------------------------
@@ -350,10 +463,31 @@ def security_summary(
     created = user.created_at
     if created is not None and created.tzinfo is None:
         created = created.replace(tzinfo=timezone.utc)
+    day_ago = now - timedelta(hours=24)
+    failed_logins_24h = db.scalar(
+        select(func.count(AuditEvent.id)).where(
+            AuditEvent.user_id == user.id,
+            AuditEvent.event_type == "account.login_failed",
+            AuditEvent.created_at >= day_ago)) or 0
+    last_login = db.scalar(
+        select(func.max(AuditEvent.created_at)).where(
+            AuditEvent.user_id == user.id,
+            AuditEvent.event_type == "account.login"))
+    if failed_logins_24h >= 3:
+        recommendations.insert(0, {
+            "code": "recent_failed_logins",
+            "message_en": "Several failed sign-ins in the last day; "
+                          "change your password if they were not you.",
+            "message_ar": "محاولات دخول فاشلة كتير في آخر يوم؛ غيّر "
+                          "كلمة السر لو مش إنت.",
+        })
     return {
         "email_masked": mask_email(user.email),
         "email_verified": bool(user.email_verified),
         "account_age_days": max(0, (now - created).days) if created else 0,
+        "failed_logins_24h": failed_logins_24h,
+        "last_login_at": last_login.isoformat() if last_login else None,
+        "session_posture": summarize_session_risks(risks),
         "active_sessions": len(active_risks),
         "total_sessions_shown": len(rows),
         "high_risk_sessions": sum(1 for risk in active_risks
@@ -427,15 +561,32 @@ def _consume_account_token(db: Session, raw: str, purpose: str) -> AccountToken:
         AccountToken.purpose == purpose,
     ))
     now = datetime.now(timezone.utc)
-    if row is None or row.used_at is not None:
+    if row is None:
         raise HTTPException(status_code=400, detail="This link is invalid or already used.")
-    expires = row.expires_at
-    if expires.tzinfo is None:
-        expires = expires.replace(tzinfo=timezone.utc)
-    if expires <= now:
+    state = account_token_state(
+        used_at=row.used_at, expires_at=row.expires_at, now=now)
+    if state == "used":
+        raise HTTPException(status_code=400, detail="This link is invalid or already used.")
+    if state == "expired":
         raise HTTPException(status_code=400, detail="This link has expired. Request a new one.")
     row.used_at = now
     return row
+
+
+# At most this many reset/verify emails per account per hour: enough for
+# a user who lost the first mail, too few to mail-bomb an inbox or churn
+# tokens faster than the owner can use one.
+ACCOUNT_TOKEN_REQUESTS_PER_HOUR = 5
+
+
+def _account_token_throttled(db: Session, user: User, purpose: str) -> bool:
+    hour_ago = datetime.now(timezone.utc) - timedelta(hours=1)
+    recent = db.scalar(
+        select(func.count(AuditEvent.id)).where(
+            AuditEvent.user_id == user.id,
+            AuditEvent.event_type == f"account.{purpose}_requested",
+            AuditEvent.created_at >= hour_ago)) or 0
+    return recent >= ACCOUNT_TOKEN_REQUESTS_PER_HOUR
 
 
 def _deliver(db: Session, user: User, purpose: str, raw: str) -> str:
@@ -455,10 +606,11 @@ def _deliver(db: Session, user: User, purpose: str, raw: str) -> str:
 @router.post("/auth/password-reset/request", status_code=status.HTTP_202_ACCEPTED)
 def password_reset_request(payload: PasswordResetRequest, db: Session = Depends(get_db)):
     """Always generic: never reveals whether the account exists."""
-    email = str(payload.email).strip().lower()
+    email = normalize_email(str(payload.email))
     user = db.scalar(select(User).where(User.email == email))
     delivery = "not_configured" if not email_configured() else "queued"
-    if user is not None and user.is_active:
+    if user is not None and user.is_active and \
+            not _account_token_throttled(db, user, "password_reset"):
         raw = _create_account_token(
             db, user, "password_reset",
             timedelta(minutes=settings.password_reset_minutes),
@@ -476,6 +628,19 @@ def password_reset_confirm(payload: PasswordResetConfirm, db: Session = Depends(
     # Check strength before consuming the single-use token, so a weak
     # choice does not burn the reset link.
     enforce_password_policy(payload.new_password)
+    # Peek (without consuming) so a reused password is refused while
+    # the link stays usable for a genuinely new one.
+    peek = db.scalar(select(AccountToken).where(
+        AccountToken.token_hash == _hash(payload.token.strip()),
+        AccountToken.purpose == "password_reset",
+    ))
+    if peek is not None and peek.used_at is None:
+        owner = db.get(User, peek.user_id)
+        if owner is not None and verify_password(
+                payload.new_password, owner.password_hash):
+            raise HTTPException(
+                status_code=422,
+                detail="New password must differ from the current one.")
     row = _consume_account_token(db, payload.token, "password_reset")
     user = db.get(User, row.user_id)
     if user is None or not user.is_active:
@@ -489,6 +654,11 @@ def password_reset_confirm(payload: PasswordResetConfirm, db: Session = Depends(
         UserSession.user_id == user.id, UserSession.revoked_at.is_(None)
     )).all():
         session.revoked_at = now
+    for token_row in db.scalars(select(AccountToken).where(
+        AccountToken.user_id == user.id,
+        AccountToken.used_at.is_(None),
+    )).all():
+        token_row.used_at = now
     db.add(AuditEvent(user_id=user.id, event_type="account.password_reset", details={}))
     db.commit()
     return None
@@ -500,6 +670,11 @@ def email_verify_request(
 ):
     if user.email_verified:
         return {"message": "Email already verified.", "email_delivery": "already_verified"}
+    if _account_token_throttled(db, user, "email_verify"):
+        raise HTTPException(
+            status_code=429,
+            detail="Too many verification requests. Try again later.",
+            headers={"Retry-After": "3600"})
     raw = _create_account_token(
         db, user, "email_verify", timedelta(hours=settings.email_verify_hours)
     )
@@ -522,3 +697,69 @@ def email_verify_confirm(payload: EmailVerifyConfirm, db: Session = Depends(get_
     db.add(AuditEvent(user_id=user.id, event_type="account.email_verified", details={}))
     db.commit()
     return None
+
+
+# --- Account profile, stale-session cleanup, batch password check -------
+
+
+@router.get("/auth/account", response_model=AccountProfileResponse)
+def account_profile(user: User = Depends(current_user),
+                    db: Session = Depends(get_db)):
+    """The caller's own account facts; no other account is reachable."""
+    counts = session_counts(db, user)
+    created = user.created_at
+    if created is not None and created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    now = datetime.now(timezone.utc)
+    return AccountProfileResponse(
+        user_id=user.id,
+        email=user.email,
+        email_masked=mask_email(user.email),
+        email_verified=bool(user.email_verified),
+        email_verified_at=user.email_verified_at,
+        is_active=bool(user.is_active),
+        created_at=created,
+        account_age_days=max(0, (now - created).days) if created else 0,
+        active_sessions=counts["active"],
+        total_sessions=counts["total"],
+    )
+
+
+@router.post("/auth/sessions/revoke-stale",
+             response_model=RevokeSessionsResponse)
+def revoke_stale(
+    payload: RevokeStaleSessionsRequest,
+    user: User = Depends(current_user),
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+    db: Session = Depends(get_db),
+):
+    """Close the caller's idle sessions, keeping this device signed in."""
+    current_jti = str(read_access_token_claims(
+        credentials.credentials).get("jti", ""))
+    current = db.scalar(select(UserSession).where(
+        UserSession.jti == current_jti,
+        UserSession.user_id == user.id)) if current_jti else None
+    revoked = revoke_stale_sessions(
+        db, user, idle_days=payload.idle_days,
+        keep_session_id=(current.id if payload.keep_current
+                         and current is not None else None))
+    db.add(AuditEvent(
+        user_id=user.id, event_type="account.sessions_revoked_stale",
+        details={"sessions_revoked": revoked,
+                 "idle_days": payload.idle_days}))
+    db.commit()
+    return RevokeSessionsResponse(
+        revoked=revoked,
+        current_session_kept=bool(payload.keep_current),
+        idle_days=payload.idle_days)
+
+
+@router.post("/auth/password-policy/check-batch",
+             response_model=PasswordBatchCheckResponse)
+def check_password_batch(payload: PasswordBatchCheckRequest):
+    """Score up to 10 candidates; none is stored, logged or echoed."""
+    email = str(payload.email).lower() if payload.email else None
+    results = [evaluate_password(candidate, email)
+               for candidate in payload.passwords]
+    return PasswordBatchCheckResponse(
+        results=results, **summarise_password_batch(results))

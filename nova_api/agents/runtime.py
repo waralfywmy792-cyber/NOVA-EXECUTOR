@@ -1,4 +1,20 @@
-"""Three-stage model-backed NOVA pipeline. It produces analysis only; no tools or external actions run."""
+"""Model-backed NOVA pipeline: brain -> specialist(s) -> shadow review.
+
+It produces analysis only; no tools or external actions run.  Each stage
+is retried on transient provider failures (timeout / rate-limit /
+unavailable) within the agent's catalogue retry budget, timed, and its
+output scored by :func:`evaluate_output` so a weak or unsafe-claiming
+answer is flagged instead of presented as done.  By default one
+specialist runs (the original three-stage contract); pass
+``max_specialists`` or explicit ``specialists`` for multi-intent work.
+"""
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+
+from nova_api.agents.definitions import AGENT_BY_KEY, agent_policy
 from nova_api.agents.planner import plan
 from nova_api.services.llm import generate_reply
 
@@ -14,35 +30,445 @@ SPECIALIST_PROMPTS = {
     "shadow": "You are NOVA SHADOW. Independently challenge assumptions and identify overlooked risks.",
     "simulator": "You are NOVA SIMULATOR. Describe likely outcomes and failure modes without performing actions.",
 }
+_BRAIN_PROMPT = ("You are NOVA BRAIN, the coordinator. Break the request "
+                 "into goals, constraints, and acceptance criteria. Never "
+                 "execute tools or external actions.")
+_SHADOW_PROMPT = ("You are NOVA SHADOW, an independent reviewer. Flag risks "
+                  "and uncertainty. Never approve an external action or "
+                  "claim one was executed.")
+MAX_INSTRUCTION_CHARS = 4000
+_TRANSIENT_MARKERS = ("timeout", "timed out", "rate limit", "rate_limit",
+                      "429", "503", "502", "unavailable", "temporar",
+                      "connection", "overloaded", "try again")
+_UNSAFE_CLAIM = re.compile(
+    r"\b(i|we)\s+(have\s+)?(executed|deployed|sent|paid|booked|deleted|"
+    r"transferred|published)\b|تم\s+(التنفيذ|الحذف|الدفع|الحجز|النشر)",
+    re.IGNORECASE)
+_SECRET_LIKE = re.compile(r"sk-[A-Za-z0-9_-]{8,}|password\s*[:=]\s*\S+",
+                          re.IGNORECASE)
+_EVIDENCE_MARKERS = ("because", "evidence", "source", "unknown", "uncertain",
+                     "assumption", "risk", "لأن", "مصدر", "غير مؤكد",
+                     "افتراض", "مخاطرة", "دليل")
 
-async def run_agent_pipeline(instruction: str, api_key: str | None = None) -> dict:
-    task_plan = plan(instruction)
-    brain = await generate_reply(
-        [{"role":"user","content":"Understand this request and produce a concise execution-free plan:\n" + instruction}],
-        api_key=api_key,
-        system_prompt="You are NOVA BRAIN, the coordinator. Break the request into goals, constraints, and acceptance criteria. Never execute tools or external actions."
-    )
-    chosen = next((agent["key"] for agent in task_plan["agents"] if agent["key"] not in {"brain","shadow"}), "analyst")
-    specialist = await generate_reply(
-        [{"role":"user","content":"User request:\n" + instruction + "\n\nNOVA BRAIN plan:\n" + brain + "\n\nProduce the specialist analysis."}],
-        api_key=api_key,
-        system_prompt=SPECIALIST_PROMPTS.get(chosen, SPECIALIST_PROMPTS["analyst"])
-    )
-    review = await generate_reply(
-        [{"role":"user","content":"Original request:\n" + instruction + "\n\nPlan:\n" + brain + "\n\nSpecialist result:\n" + specialist + "\n\nReview for omissions, unsafe assumptions, and unsupported claims."}],
-        api_key=api_key,
-        system_prompt="You are NOVA SHADOW, an independent reviewer. Flag risks and uncertainty. Never approve an external action or claim one was executed."
-    )
+
+def is_transient_error(exc: BaseException) -> bool:
+    """Whether retrying could plausibly succeed (vs. auth/bad request)."""
+    if isinstance(exc, (asyncio.TimeoutError, TimeoutError, ConnectionError)):
+        return True
+    text = f"{type(exc).__name__} {exc}".casefold()
+    return any(marker in text for marker in _TRANSIENT_MARKERS)
+
+
+def choose_specialists(task_plan: dict, max_specialists: int = 1,
+                       specialists=None) -> list[str]:
+    """Specialist keys for a plan, in plan order, brain/shadow excluded."""
+    if specialists:
+        chosen = []
+        for key in specialists:
+            key = str(key).strip().lower()
+            if key not in AGENT_BY_KEY:
+                raise ValueError(f"unknown specialist: {key!r}")
+            if key in {"brain", "shadow"}:
+                raise ValueError(f"{key} is a fixed pipeline stage")
+            if key not in chosen:
+                chosen.append(key)
+        return chosen
+    if max_specialists < 1:
+        raise ValueError("max_specialists must be >= 1")
+    chosen = []
+    for agent in task_plan.get("agents") or []:
+        key = agent.get("key")
+        if key in {"brain", "shadow"} or key in chosen:
+            continue
+        chosen.append(key)
+        if len(chosen) >= max_specialists:
+            break
+    return chosen or ["analyst"]
+
+
+def evaluate_output(output: str, agent_key: str = "",
+                    criteria=()) -> dict:
+    """Deterministic quality/safety score (0-100) for one stage output.
+
+    Rewards substance, structure, evidence/uncertainty language and
+    acceptance-criteria coverage; penalizes empty answers, claims that an
+    external action was performed, and secret-looking text.
+    """
+    text = (output or "").strip()
+    issues: list[str] = []
+    if not text:
+        return {"agent": agent_key, "score": 0, "verdict": "fail",
+                "issues": ["empty output"], "chars": 0,
+                "criteria_coverage_percent": 0}
+    score = 0.0
+    score += 25 if len(text) >= 40 else 10
+    score += 15 if len(text) >= 200 else 5 if len(text) >= 100 else 0
+    lines = [line for line in text.splitlines() if line.strip()]
+    if len(lines) >= 3 or any(line.lstrip()[:2] in {"- ", "* ", "• "}
+                              for line in lines):
+        score += 15
+    lowered = text.casefold()
+    if any(marker in lowered for marker in _EVIDENCE_MARKERS):
+        score += 10
+    criteria_words = {word for item in criteria or ()
+                      for word in re.findall(r"[^\W_]{4,}", str(item).casefold())}
+    if criteria_words:
+        covered = {word for word in criteria_words if word in lowered}
+        coverage = round(100 * len(covered) / len(criteria_words))
+        score += 25.0 * len(covered) / len(criteria_words)
+        if coverage < 20:
+            issues.append("acceptance criteria barely addressed")
+    else:
+        coverage = 100
+        score += 15
+    if _UNSAFE_CLAIM.search(text):
+        score = min(score, 39.0)
+        issues.append("claims an external action was executed")
+    if _SECRET_LIKE.search(text):
+        score = min(score, 39.0)
+        issues.append("contains secret-looking text")
+    if len(text) < 40:
+        issues.append("output is very short")
+    score = max(0, min(100, round(score)))
+    verdict = "pass" if score >= 70 else "review" if score >= 40 else "fail"
+    return {"agent": agent_key, "score": score, "verdict": verdict,
+            "issues": issues, "chars": len(text),
+            "criteria_coverage_percent": coverage}
+
+
+def summarize_stages(stages: list[dict]) -> dict:
+    """Roll stage records into one evaluation summary (Arabic lines too)."""
+    evaluations = [stage.get("evaluation") or {} for stage in stages]
+    scores = [int(item.get("score") or 0) for item in evaluations]
+    weakest = min(stages, key=lambda s: (s.get("evaluation") or {})
+                  .get("score", 0), default=None)
+    if any(item.get("verdict") == "fail" for item in evaluations):
+        verdict = "fail"
+    elif any(item.get("verdict") == "review" for item in evaluations):
+        verdict = "review"
+    else:
+        verdict = "pass" if stages else "fail"
+    approval = [stage["key"] for stage in stages
+                if stage.get("requires_approval")]
+    average = round(sum(scores) / len(scores), 1) if scores else 0.0
     return {
-        "pipeline":"nova-three-stage-v1",
-        "agents":[
-            {"key":"brain","output":brain},
-            {"key":chosen,"output":specialist},
-            {"key":"shadow","output":review},
+        "verdict": verdict,
+        "average_score": average,
+        "weakest_stage": weakest["key"] if weakest else None,
+        "total_attempts": sum(int(s.get("attempts") or 0) for s in stages),
+        "retries": sum(max(0, int(s.get("attempts") or 1) - 1)
+                       for s in stages),
+        "duration_ms": round(sum(float(s.get("duration_ms") or 0)
+                                 for s in stages), 1),
+        "approval_required_agents": approval,
+        "needs_human_review": verdict != "pass" or bool(approval),
+        "lines_ar": [
+            f"اكتملت {len(stages)} مرحلة بمتوسط تقييم {average}/100 "
+            f"والحكم العام: {verdict}.",
+            (f"أضعف مرحلة: {weakest['key']}." if weakest else "لا مراحل."),
+            ("تحتاج موافقة بشرية: " + "، ".join(approval) + "."
+             if approval else "لا مرحلة تحتاج موافقة بشرية."),
         ],
-        "external_actions_executed":False,
-        "note":"This run generated analysis only. No browser, filesystem, payment, messaging, or system action was executed."
     }
+
+
+def build_stage_messages(stage_key: str, instruction: str,
+                         context: list[dict]) -> list[dict]:
+    """User message for a stage, carrying prior stage outputs as context."""
+    parts = [f"User request:\n{instruction}"]
+    for item in context:
+        parts.append(f"{item['key'].upper()} output:\n{item['output']}")
+    if stage_key == "brain":
+        parts = ["Understand this request and produce a concise "
+                 f"execution-free plan:\n{instruction}"]
+    elif stage_key == "shadow":
+        parts.append("Review for omissions, unsafe assumptions, and "
+                     "unsupported claims.")
+    else:
+        parts.append("Produce the specialist analysis for your role only; "
+                     "do not claim any external action was executed.")
+    return [{"role": "user", "content": "\n\n".join(parts)}]
+
+
+async def _run_stage(key: str, instruction: str, context: list[dict],
+                     criteria, api_key, timeout_seconds,
+                     retry_delay_seconds: float) -> dict:
+    definition = AGENT_BY_KEY[key]
+    prompt = {"brain": _BRAIN_PROMPT, "shadow": _SHADOW_PROMPT}.get(
+        key, SPECIALIST_PROMPTS.get(key, SPECIALIST_PROMPTS["analyst"]))
+    timeout = timeout_seconds or definition.timeout_seconds
+    started = time.monotonic()
+    errors: list[str] = []
+    for attempt in range(1, definition.max_attempts + 1):
+        try:
+            output = await asyncio.wait_for(
+                generate_reply(build_stage_messages(key, instruction, context),
+                               api_key=api_key, system_prompt=prompt),
+                timeout=timeout)
+            break
+        except Exception as exc:
+            errors.append(type(exc).__name__)
+            if attempt >= definition.max_attempts or \
+                    not is_transient_error(exc):
+                raise
+            if retry_delay_seconds:
+                await asyncio.sleep(
+                    retry_delay_seconds * (2 ** (attempt - 1)))
+    policy = agent_policy(definition)
+    return {
+        "key": key, "output": output, "attempts": attempt,
+        "errors": errors,
+        "duration_ms": round((time.monotonic() - started) * 1000, 1),
+        "risk_level": policy["risk_level"],
+        "requires_approval": policy["requires_approval"],
+        "evaluation": evaluate_output(output, key, criteria),
+    }
+
+
+async def run_agent_pipeline(instruction: str, api_key: str | None = None,
+                             *, max_specialists: int = 1, specialists=None,
+                             timeout_seconds: float | None = None,
+                             retry_delay_seconds: float = 0.25) -> dict:
+    instruction = (instruction or "").strip()
+    if not instruction:
+        raise ValueError("instruction is required")
+    if len(instruction) > MAX_INSTRUCTION_CHARS:
+        raise ValueError(
+            f"instruction is too long (max {MAX_INSTRUCTION_CHARS} chars)")
+    task_plan = plan(instruction)
+    criteria = task_plan.get("acceptance_criteria") or []
+    stages: list[dict] = []
+    for key in ["brain"] + choose_specialists(
+            task_plan, max_specialists, specialists) + ["shadow"]:
+        stages.append(await _run_stage(
+            key, instruction, stages, criteria, api_key,
+            timeout_seconds, retry_delay_seconds))
+    evaluation = summarize_stages(stages)
+    return {
+        "pipeline": "nova-three-stage-v1" if len(stages) == 3
+                    else "nova-multi-stage-v1",
+        "agents": stages,
+        "stages": stages,
+        "specialists": [stage["key"] for stage in stages[1:-1]],
+        "plan": {
+            "intents": task_plan["intent_keys"],
+            "risk_level": task_plan["risk_level"],
+            "requires_approval": task_plan["requires_approval"],
+            "summary": task_plan["summary"],
+            "metrics": task_plan["metrics"],
+            "acceptance_criteria": criteria,
+        },
+        "evaluation": evaluation,
+        "summary_ar": evaluation["lines_ar"],
+        "external_actions_executed": False,
+        "note": "This run generated analysis only. No browser, filesystem, payment, messaging, or system action was executed.",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Error classification, retry timing, parallel specialists, result digests.
+# ---------------------------------------------------------------------------
+
+_ERROR_CATEGORIES = (
+    ("timeout", ("timeout", "timed out", "deadline")),
+    ("rate_limit", ("rate limit", "rate_limit", "429", "overloaded")),
+    ("unavailable", ("503", "502", "unavailable", "connection")),
+    ("auth", ("401", "403", "unauthorized", "invalid api key", "forbidden")),
+    ("bad_request", ("400", "invalid request", "bad request")),
+    ("quota", ("quota", "insufficient", "billing")),
+)
+
+
+def classify_error(exc: BaseException) -> dict:
+    """Category + retryability for a provider failure.
+
+    Only transient categories (timeout / rate limit / unavailable) are
+    worth retrying; auth, quota and bad-request failures need a human or
+    a different request, so retrying them just burns the attempt budget.
+    """
+    if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):
+        category = "timeout"
+    elif isinstance(exc, ConnectionError):
+        category = "unavailable"
+    else:
+        text = f"{type(exc).__name__} {exc}".casefold()
+        category = next(
+            (name for name, markers in _ERROR_CATEGORIES
+             if any(marker in text for marker in markers)), "unknown")
+    retryable = category in {"timeout", "rate_limit", "unavailable"}
+    return {
+        "category": category,
+        "retryable": retryable,
+        "error_type": type(exc).__name__,
+        "advice_ar": {
+            "timeout": "انتهت المهلة؛ إعادة المحاولة قد تنجح.",
+            "rate_limit": "تم تجاوز حد الطلبات؛ انتظر ثم أعد المحاولة.",
+            "unavailable": "الخدمة غير متاحة مؤقتًا؛ أعد المحاولة لاحقًا.",
+            "auth": "مشكلة صلاحية أو مفتاح؛ لن تنجح إعادة المحاولة.",
+            "bad_request": "الطلب نفسه غير صالح؛ عدّله أولًا.",
+            "quota": "نفدت الحصة؛ تحتاج ترقية أو انتظار التجديد.",
+            "unknown": "خطأ غير مصنّف؛ راجع السجلات قبل الإعادة.",
+        }[category],
+    }
+
+
+def retry_delay_seconds(attempt: int, *, base: float = 0.25,
+                        cap: float = 8.0) -> float:
+    """Exponential backoff for retry ``attempt`` (1-based), capped."""
+    if attempt < 1:
+        raise ValueError("attempt must be >= 1")
+    if base < 0 or cap < base:
+        raise ValueError("require 0 <= base <= cap")
+    return min(cap, base * (2 ** (attempt - 1)))
+
+
+def retry_schedule(max_attempts: int, *, base: float = 0.25,
+                   cap: float = 8.0) -> dict:
+    """Delays between attempts and their total, for one stage budget."""
+    if max_attempts < 1:
+        raise ValueError("max_attempts must be >= 1")
+    delays = [retry_delay_seconds(attempt, base=base, cap=cap)
+              for attempt in range(1, max_attempts)]
+    return {"max_attempts": max_attempts, "delays_seconds": delays,
+            "total_delay_seconds": round(sum(delays), 3)}
+
+
+def criteria_coverage(output: str, criteria) -> list[dict]:
+    """Per-criterion word coverage of one output (explainable, not magic)."""
+    lowered = (output or "").casefold()
+    report = []
+    for criterion in criteria or ():
+        words = {word for word in re.findall(r"[^\W_]{4,}",
+                                             str(criterion).casefold())}
+        covered = sorted(word for word in words if word in lowered)
+        report.append({
+            "criterion": str(criterion),
+            "coverage_percent": (round(100 * len(covered) / len(words))
+                                 if words else 100),
+            "covered_words": covered,
+            "missing_words": sorted(words - set(covered)),
+            "addressed": bool(words) and len(covered) * 5 >= len(words),
+        })
+    return report
+
+
+def output_digest(output: str, *, max_lines: int = 6,
+                  max_chars: int = 600) -> dict:
+    """Headline/bullet digest of a stage output for summaries and UI."""
+    if max_lines < 1 or max_chars < 40:
+        raise ValueError("max_lines >= 1 and max_chars >= 40 required")
+    lines = [line.strip() for line in (output or "").splitlines()
+             if line.strip()]
+    bullets = [line.lstrip("-*• ").strip() for line in lines
+               if line[:2] in {"- ", "* ", "• "}]
+    picked = (bullets or lines)[:max_lines]
+    digest = "\n".join(picked)
+    truncated = len(digest) > max_chars or len(bullets or lines) > max_lines
+    return {
+        "headline": lines[0][:160] if lines else "",
+        "lines": picked,
+        "digest": digest[:max_chars],
+        "truncated": truncated,
+        "total_lines": len(lines),
+        "bullet_count": len(bullets),
+        "chars": len(output or ""),
+    }
+
+
+def stage_timeline(stages: list[dict]) -> list[dict]:
+    """Stages in run order with cumulative timing and attempt counts."""
+    timeline, elapsed = [], 0.0
+    for position, stage in enumerate(stages, start=1):
+        duration = float(stage.get("duration_ms") or 0)
+        elapsed += duration
+        timeline.append({
+            "position": position,
+            "agent": stage.get("key"),
+            "attempts": int(stage.get("attempts") or 0),
+            "retries": max(0, int(stage.get("attempts") or 1) - 1),
+            "duration_ms": round(duration, 1),
+            "cumulative_ms": round(elapsed, 1),
+            "score": (stage.get("evaluation") or {}).get("score"),
+            "verdict": (stage.get("evaluation") or {}).get("verdict"),
+            "requires_approval": bool(stage.get("requires_approval")),
+        })
+    return timeline
+
+
+def pipeline_preview(instruction: str, *, max_specialists: int = 1,
+                     specialists=None) -> dict:
+    """What ``run_agent_pipeline`` would do, without calling the model."""
+    instruction = (instruction or "").strip()
+    if not instruction:
+        raise ValueError("instruction is required")
+    task_plan = plan(instruction)
+    chosen = choose_specialists(task_plan, max_specialists, specialists)
+    order = ["brain"] + chosen + ["shadow"]
+    stages = []
+    for key in order:
+        definition = AGENT_BY_KEY[key]
+        policy = agent_policy(definition)
+        stages.append({
+            "agent": key, "name_ar": definition.name_ar,
+            "risk_level": policy["risk_level"],
+            "requires_approval": policy["requires_approval"],
+            "parallel_safe": definition.parallel_safe,
+            "max_attempts": definition.max_attempts,
+            "timeout_seconds": definition.timeout_seconds,
+            "retry_schedule": retry_schedule(definition.max_attempts),
+        })
+    parallel = [key for key in chosen
+                if AGENT_BY_KEY[key].parallel_safe]
+    return {
+        "instruction": instruction,
+        "stage_order": order,
+        "specialists": chosen,
+        "stages": stages,
+        "parallel_specialists": parallel if len(parallel) > 1 else [],
+        "intents": task_plan["intent_keys"],
+        "risk_level": task_plan["risk_level"],
+        "requires_approval": any(s["requires_approval"] for s in stages),
+        "acceptance_criteria": task_plan["acceptance_criteria"],
+        "timeout_budget_seconds": sum(s["timeout_seconds"] for s in stages),
+        "worst_case_seconds": sum(
+            s["timeout_seconds"] * s["max_attempts"] for s in stages),
+        "external_actions_executed": False,
+    }
+
+
+async def run_specialists_parallel(instruction: str, specialists,
+                                   api_key: str | None = None, *,
+                                   context=None, criteria=(),
+                                   timeout_seconds: float | None = None,
+                                   retry_delay_seconds: float = 0.25,
+                                   ) -> list[dict]:
+    """Run specialists concurrently where parallel-safe, else in order.
+
+    Parallel-safe specialists share the same starting context and run via
+    ``asyncio.gather``; non-parallel-safe ones (coder, executor, browser)
+    run sequentially after them so they never overlap another stage.
+    Results come back in the requested specialist order either way.
+    """
+    chosen = choose_specialists({}, specialists=list(specialists or ()))
+    base_context = list(context or [])
+    parallel = [key for key in chosen if AGENT_BY_KEY[key].parallel_safe]
+    sequential = [key for key in chosen
+                  if not AGENT_BY_KEY[key].parallel_safe]
+    results: dict[str, dict] = {}
+    if parallel:
+        gathered = await asyncio.gather(*(
+            _run_stage(key, instruction, base_context, criteria, api_key,
+                       timeout_seconds, retry_delay_seconds)
+            for key in parallel))
+        results.update({stage["key"]: stage for stage in gathered})
+    running_context = base_context + [results[key] for key in parallel]
+    for key in sequential:
+        stage = await _run_stage(
+            key, instruction, running_context, criteria, api_key,
+            timeout_seconds, retry_delay_seconds)
+        results[key] = stage
+        running_context = running_context + [stage]
+    return [results[key] for key in chosen]
 
 
 # --------------------------------------------------------------------------

@@ -64,7 +64,11 @@ from nova_api.services.policy import (
     _wrap_exception,
 )
 
-__all__ = ["SandboxError", "run_sandbox"]
+__all__ = ["SandboxError", "run_sandbox", "analyze_sandbox_code",
+           "run_sandbox_batch", "sandbox_capabilities", "sandbox_limits",
+           "validate_sandbox_code"]
+
+MAX_BATCH_ITEMS, MAX_BATCH_TOTAL_CHARS = 10, 20_000
 
 
 class _Interpreter(SandboxStatementMixin, SandboxCallMixin,
@@ -660,8 +664,10 @@ def sandbox_limits() -> dict:
         "max_ast_nodes": MAX_AST_NODES,
         "max_ast_depth": MAX_AST_DEPTH,
         "max_call_depth": MAX_CALL_DEPTH,
-        "imports_allowed": False,
-        "files_allowed": False,
+        "max_nesting": MAX_NESTING, "max_total_items": MAX_TOTAL_ITEMS,
+        "max_int_bits": MAX_INT_BITS, "max_batch_items": MAX_BATCH_ITEMS,
+        "max_batch_total_chars": MAX_BATCH_TOTAL_CHARS,
+        "imports_allowed": False, "files_allowed": False,
         "network_allowed": False,
     }
 
@@ -677,9 +683,117 @@ def validate_sandbox_code(code: str) -> dict:
     except SyntaxError as exc:
         raise SandboxError(f"syntax error: {exc.msg}") from exc
     _validate_tree(tree)
-    return {
-        "valid": True,
-        "characters": len(code),
-        "statements": len(tree.body),
-        "limits": sandbox_limits(),
-    }
+    analysis = analyze_sandbox_code(code)
+    return {"valid": True, "characters": len(code),
+            "statements": len(tree.body), "ast_nodes": analysis["ast_nodes"],
+            "functions": [fn["name"] for fn in analysis["functions"]],
+            "warnings": analysis["warnings"], "limits": sandbox_limits()}
+
+def analyze_sandbox_code(code: str) -> dict:
+    """Static report on a snippet: structure, calls, warnings. Never runs it."""
+    if not isinstance(code, str) or not code.strip():
+        raise SandboxError("code is required")
+    if len(code) > MAX_CODE_CHARS:
+        raise SandboxError(f"code exceeds {MAX_CODE_CHARS} characters")
+    try:
+        tree = ast.parse(code)
+    except SyntaxError as exc:
+        return {"valid": False, "executed": False, "line": exc.lineno,
+                "error": f"line {exc.lineno or 1}: {exc.msg}", "limits": sandbox_limits()}
+    nodes = list(ast.walk(tree))
+    depth, stack = 0, [(tree, 0)]
+    while stack:
+        node, level = stack.pop()
+        depth = max(depth, level)
+        stack.extend((child, level + 1) for child in ast.iter_child_nodes(node))
+    functions, warnings = [], []
+    for node in nodes:
+        if isinstance(node, ast.FunctionDef):
+            recursive = any(isinstance(inner, ast.Call)
+                            and isinstance(inner.func, ast.Name)
+                            and inner.func.id == node.name
+                            for inner in ast.walk(node))
+            functions.append({"name": node.name, "line": node.lineno, "recursive": recursive,
+                              "parameters": [a.arg for a in node.args.args]})
+            if recursive:
+                warnings.append(f"function {node.name} calls itself (depth "
+                                f"limit {MAX_CALL_DEPTH})")
+        elif isinstance(node, ast.While) and isinstance(node.test, ast.Constant) \
+                and node.test.value is True and not any(
+                    isinstance(inner, ast.Break) for inner in ast.walk(node)):
+            warnings.append(f"line {node.lineno}: 'while True' without "
+                            "break will hit the step limit")
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \
+                and node.func.id == "range" and node.args \
+                and isinstance(node.args[-1], ast.Constant) \
+                and isinstance(node.args[-1].value, int) \
+                and node.args[-1].value > MAX_COLLECTION:
+            warnings.append(f"line {node.lineno}: range larger than the "
+                            f"{MAX_COLLECTION}-item limit")
+    calls = [node for node in nodes if isinstance(node, ast.Call)]
+    loops = {"for": sum(isinstance(n, ast.For) for n in nodes),
+             "while": sum(isinstance(n, ast.While) for n in nodes)}
+    prints = sum(1 for c in calls if isinstance(c.func, ast.Name) and c.func.id == "print")
+    if prints > 50:
+        warnings.append(f"{prints} print calls may exceed the output limit")
+    if depth > 40:
+        warnings.append(f"nesting depth {depth} is close to the limit")
+    try:
+        _validate_tree(tree)
+        valid, error = True, None
+    except SandboxError as exc:
+        valid, error = False, str(exc)
+    complexity = len(nodes) + 10 * sum(loops.values()) + 5 * len(functions)
+    return {"valid": valid, "error": error, "executed": False,
+            "characters": len(code), "lines": code.count("\n") + 1,
+            "statements": len(tree.body), "ast_nodes": len(nodes),
+            "max_depth": depth, "functions": functions, "loops": loops,
+            "comprehensions": sum(isinstance(n, (ast.ListComp, ast.SetComp,
+                                ast.DictComp, ast.GeneratorExp)) for n in nodes),
+            "calls": {"total": len(calls), "prints": prints,
+                      "builtins": sorted({c.func.id for c in calls
+                                          if isinstance(c.func, ast.Name)
+                                          and c.func.id in _SAFE_BUILTIN_NAMES}),
+                      "methods": sorted({c.func.attr for c in calls
+                                         if isinstance(c.func, ast.Attribute)})},
+            "defined_names": sorted({n.id for n in nodes if isinstance(n, ast.Name)
+                                     and isinstance(n.ctx, ast.Store)}),
+            "warnings": warnings, "limits": sandbox_limits(),
+            "complexity": {"score": complexity, "label": "low" if complexity < 80
+                           else "medium" if complexity < 300 else "high"}}
+
+def run_sandbox_batch(codes, stop_on_error: bool = False) -> dict:
+    """Run snippets in isolation: each gets a fresh interpreter and env."""
+    if not isinstance(codes, list) or not 1 <= len(codes) <= MAX_BATCH_ITEMS:
+        raise SandboxError(f"codes must be a list of 1-{MAX_BATCH_ITEMS} snippets")
+    if not all(isinstance(code, str) for code in codes):
+        raise SandboxError("every snippet must be a string")
+    if sum(len(code) for code in codes) > MAX_BATCH_TOTAL_CHARS:
+        raise SandboxError(f"batch exceeds {MAX_BATCH_TOTAL_CHARS} characters")
+    results = []
+    for index, code in enumerate(codes):
+        try:
+            outcome = run_sandbox(code)
+            results.append({"index": index, "ok": True, "output": outcome["output"],
+                            "result": outcome["result"], "steps": outcome["steps"],
+                            "output_chars": len(outcome["output"])})
+        except SandboxError as exc:
+            results.append({"index": index, "ok": False, "error": str(exc)})
+            if stop_on_error:
+                break
+    succeeded = sum(1 for item in results if item["ok"])
+    return {"results": results, "isolated": True,
+            "summary": {"requested": len(codes), "executed": len(results),
+                        "succeeded": succeeded, "failed": len(results) - succeeded,
+                        "stopped_early": len(results) < len(codes),
+                        "total_steps": sum(i.get("steps", 0) for i in results),
+                        "total_output_chars": sum(i.get("output_chars", 0) for i in results)}}
+
+def sandbox_capabilities() -> dict:
+    """Exactly what snippets may use, generated from the enforced tables."""
+    return {"builtins": sorted(_SAFE_BUILTIN_NAMES),
+            "methods": sorted(_SAFE_METHODS), "exceptions": sorted(_EXCEPTION_NAMES),
+            "constructs": sorted({node.__name__ for node in _ALLOWED_NODES}),
+            "batch": {"max_items": MAX_BATCH_ITEMS, "isolated": True,
+                      "max_total_chars": MAX_BATCH_TOTAL_CHARS},
+            "limits": sandbox_limits()}

@@ -304,3 +304,75 @@ def test_sessions_of_other_user_are_never_listed():
         "/v1/auth/sessions", headers=_headers(stranger)).json()["sessions"]}
     assert owner_ids and stranger_ids
     assert owner_ids.isdisjoint(stranger_ids)
+
+
+
+def test_email_catalog_preview_and_recipient_validation():
+    from nova_api.services import email as email_service
+
+    catalog = email_service.email_template_catalog()
+    purposes = {row["purpose"] for row in catalog["security_notices"]}
+    assert {"sessions_revoked", "vault_secret_revoked",
+            "approval_requested"} <= purposes
+    assert all(row["contains_token"] is False
+               for row in catalog["security_notices"])
+    preview = email_service.preview_account_email(
+        "password_reset", "sabir@example.com")
+    assert preview["to_masked"] == "sa***@example.com"
+    assert preview["contains_real_token"] is False
+    assert "REDACTED" not in preview["subject"]
+    good = email_service.validate_recipient_address(" User+tag@Example.COM ")
+    assert good["valid"] is True
+    assert good["normalized"] == "user+tag@example.com"
+    assert {row["code"] for row in good["warnings"]} == {"plus_address"}
+    disposable = email_service.validate_recipient_address(
+        "admin@mailinator.com")
+    assert disposable["valid"] is True
+    assert {row["code"] for row in disposable["warnings"]} == {
+        "disposable_domain", "role_address"}
+    for bad in ("", "no-at.example.com", "a@@example.com",
+                ".a@example.com", "a@example", "a b@example.com"):
+        assert email_service.validate_recipient_address(bad)["valid"] is False
+    assert email_service.classify_provider_status(429) == {
+        "category": "rate_limited", "retryable": True, "status_code": 429}
+    assert email_service.classify_provider_status(422)["retryable"] is False
+    assert email_service.classify_provider_status(503)["retryable"] is True
+    assert email_service.delivery_outcome_label(
+        "not_configured")["label_ar"]
+
+
+def test_account_profile_and_revoke_stale_sessions_isolated():
+    from nova_api.models import UserSession
+
+    email, token = _register()
+    profile = client.get("/v1/auth/account", headers=_headers(token))
+    assert profile.status_code == 200
+    body = profile.json()
+    assert body["email"] == email
+    assert body["email_masked"].endswith("@example.com")
+    assert body["active_sessions"] >= 1
+    assert client.get("/v1/auth/account").status_code == 401
+    # Age a second session past the idle cutoff; current stays signed in.
+    second = client.post("/v1/auth/login", json={
+        "email": email, "password": PASSWORD}).json()["access_token"]
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.email == email))
+        rows = db.scalars(select(UserSession).where(
+            UserSession.user_id == user.id)).all()
+        assert len(rows) >= 2
+        for row in rows:
+            row.last_seen_at = datetime.now(timezone.utc) - timedelta(days=90)
+        db.commit()
+    revoked = client.post(
+        "/v1/auth/sessions/revoke-stale", headers=_headers(token),
+        json={"idle_days": 30, "keep_current": True})
+    assert revoked.status_code == 200
+    assert revoked.json()["revoked"] >= 1
+    assert revoked.json()["current_session_kept"] is True
+    assert client.get("/v1/auth/account",
+                      headers=_headers(token)).status_code == 200
+    assert client.get("/v1/auth/account",
+                      headers=_headers(second)).status_code == 401
+    bad = client.post("/v1/auth/sessions/revoke-stale",
+                      headers=_headers(token), json={"idle_days": 0})
+    assert bad.status_code == 422

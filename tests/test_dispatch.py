@@ -481,3 +481,318 @@ def test_dispatch_list_filters_and_stats_isolation():
                                 headers=stranger).json()
     assert stranger_stats["total_assignments"] == 0
     assert stranger_stats["total_steps"] == 0
+
+
+# ---------------------------------------------------------------------------
+# Result evaluation, report, timeline, catalogue, preview, batch complete
+# ---------------------------------------------------------------------------
+
+from nova_api.services.dispatch import (
+    blocked_map, evaluate_step_result, retry_candidates,
+)
+
+_LONG_RESULT = (
+    "The requested code change is implemented and explained in detail. "
+    "Tests covering the change pass with no regressions, and no secrets "
+    "or unsafe patterns were introduced anywhere in the new code path.")
+
+
+def test_evaluate_step_result_scoring():
+    steps = build_steps("اكتب كود بايثون")
+    good = evaluate_step_result(steps[0], _LONG_RESULT)
+    assert good["verdict"] == "pass" and good["score"] >= 70
+    empty = evaluate_step_result(steps[0], "")
+    assert empty["score"] is None and empty["verdict"] == "unrecorded"
+    bad = evaluate_step_result(steps[0], "error: it failed badly")
+    assert bad["score"] < good["score"]
+    assert any("error" in issue for issue in bad["issues"])
+    assert steps[0]["evaluation"] is None  # slot exists before completion
+
+
+def test_retry_candidates_and_blocked_map_pure():
+    steps = build_steps("اكتب كود بايثون")
+    assert blocked_map(steps) == {"1": [0], "2": [0]}
+    assert retry_candidates(steps) == []
+    steps[0]["status"] = "failed"
+    steps[0]["attempts"] = steps[0]["max_attempts"]
+    steps[1]["status"] = "skipped"
+    candidates = {c["index"]: c for c in retry_candidates(steps)}
+    assert candidates[0]["needs_force"] is True
+    assert candidates[0]["budget_left"] == 0
+    assert candidates[1]["needs_force"] is False
+
+
+def test_dispatch_report_evaluations_and_next_actions():
+    headers = _headers()
+    created = _create(headers, "اكتب كود بايثون")
+    url = f"/v1/dispatch/{created['id']}"
+    report = client.get(f"{url}/report", headers=headers).json()
+    assert report["average_evaluation_score"] is None
+    assert report["blocked"] == {"1": [0], "2": [0]}
+    assert any("الجارية" in action for action in report["next_actions_ar"])
+
+    _post(headers, f"{url}/advance", {"result": _LONG_RESULT})
+    report = client.get(f"{url}/report", headers=headers).json()
+    assert report["evaluated_steps"] == 1
+    assert report["average_evaluation_score"] >= 70
+    assert report["weakest_step"]["index"] == 0
+    assert report["evaluations"][0]["evaluation"]["verdict"] == "pass"
+    assert report["evaluations"][1]["evaluation"] is None
+    # Summary carries the same rollups.
+    summary = client.get(f"{url}/summary", headers=headers).json()
+    assert summary["evaluated_steps"] == 1
+    assert summary["retry_candidates"] == []
+
+
+def test_dispatch_report_after_failure_suggests_retry():
+    headers = _headers()
+    created = _create(headers, "احجز موقع على الإنترنت")
+    url = f"/v1/dispatch/{created['id']}"
+    _post(headers, f"{url}/fail", {"reason": "site down"})
+    report = client.get(f"{url}/report", headers=headers).json()
+    assert report["retry_candidates"][0]["index"] == 0
+    assert report["retry_candidates"][0]["budget_left"] == 2
+    assert any("أعد محاولة" in action for action in report["next_actions_ar"])
+
+
+def test_step_detail_and_timeline_endpoints():
+    headers = _headers()
+    created = _create(headers, "اكتب كود بايثون")
+    url = f"/v1/dispatch/{created['id']}"
+    detail = client.get(f"{url}/steps/1", headers=headers).json()
+    assert detail["step"]["agent"] == "tester"
+    assert detail["blocked_by"] == [0]
+    assert detail["dependents"] == []
+    assert detail["retry_candidate"] is None
+    assert client.get(f"{url}/steps/99", headers=headers).status_code == 404
+
+    _post(headers, f"{url}/steps/0/note", {"note": "starting now"})
+    _post(headers, f"{url}/advance", {"result": _LONG_RESULT})
+    timeline = client.get(f"{url}/timeline", headers=headers).json()
+    events = [event["event"] for event in timeline["events"]]
+    assert timeline["count"] == len(events)
+    assert "completed" in events and "note" in events
+    assert timeline["by_event"]["started"] >= 3  # coder + parallel pair
+    stamps = [event["at"] for event in timeline["events"]]
+    assert stamps == sorted(stamps)
+    detail = client.get(f"{url}/steps/0", headers=headers).json()
+    assert detail["dependents"] == [1, 2]
+    assert detail["evaluation"]["verdict"] == "pass"
+
+
+def test_retry_specific_step_endpoint():
+    headers = _headers()
+    created = _create(headers, "اكتب كود بايثون")
+    url = f"/v1/dispatch/{created['id']}"
+    _post(headers, f"{url}/advance", {"result": _LONG_RESULT})
+    _post(headers, f"{url}/steps/1/fail", {"reason": "tests red"})
+    retried = _post(headers, f"{url}/steps/1/retry")
+    assert retried.status_code == 200
+    assert retried.json()["steps"][1]["status"] == "running"
+    assert retried.json()["steps"][1]["attempts"] == 2
+    # A running step cannot be retried; unknown step is 404.
+    assert _post(headers, f"{url}/steps/1/retry").status_code == 409
+    assert _post(headers, f"{url}/steps/99/retry").status_code == 404
+
+
+def test_complete_ready_batch_is_all_or_nothing():
+    headers = _headers()
+    created = _create(headers, "اكتب كود بايثون")
+    url = f"/v1/dispatch/{created['id']}"
+    # Step 1 is pending, so the whole batch is refused, step 0 untouched.
+    refused = _post(headers, f"{url}/complete-ready",
+                    {"results": {"0": _LONG_RESULT, "1": "tests pass"}})
+    assert refused.status_code == 409
+    after = client.get(url, headers=headers).json()
+    assert after["steps"][0]["status"] == "running"
+    assert _post(headers, f"{url}/complete-ready",
+                 {"results": {}}).status_code == 400
+    assert _post(headers, f"{url}/complete-ready",
+                 {"results": {"99": "x"}}).status_code == 404
+    assert _post(headers, f"{url}/complete-ready",
+                 {"results": {"soon": "x"}}).status_code == 400
+
+    _post(headers, f"{url}/advance", {"result": _LONG_RESULT})
+    done = _post(headers, f"{url}/complete-ready", {
+        "results": {"1": _LONG_RESULT, "2": _LONG_RESULT},
+        "note": "batch verified"})
+    assert done.status_code == 200
+    body = done.json()
+    assert body["status"] == "completed" and body["progress_percent"] == 100
+    assert body["steps"][1]["notes"] == ["batch verified"]
+    assert body["summary"]["evaluated_steps"] == 3
+
+
+def test_agent_catalogue_endpoint_filters_and_team():
+    headers = _headers()
+    catalogue = client.get("/v1/dispatch/catalogue", headers=headers).json()
+    assert catalogue["count"] == 10
+    assert catalogue["summary"]["total_agents"] == 10
+    assert catalogue["team"] is None
+    reviewers = client.get(
+        "/v1/dispatch/catalogue?capability=risk_review",
+        headers=headers).json()
+    assert [a["key"] for a in reviewers["agents"]] == ["security", "shadow"]
+    gated = client.get("/v1/dispatch/catalogue?requires_approval=true",
+                       headers=headers).json()
+    assert {a["key"] for a in gated["agents"]} == {"executor", "browser"}
+    team = client.get(
+        "/v1/dispatch/catalogue?capabilities=code_writing,test_running",
+        headers=headers).json()["team"]
+    assert set(team["team"]) == {"coder", "tester"}
+    assert team["complete"] is True
+    assert client.get("/v1/dispatch/catalogue?risk_level=extreme",
+                      headers=headers).status_code == 400
+    # Catalogue route must not be swallowed by /dispatch/{assignment_id}.
+    assert client.get("/v1/dispatch/catalogue").status_code in (401, 403)
+
+
+def test_plan_preview_does_not_persist():
+    headers = _headers()
+    preview = client.post("/v1/dispatch/plan-preview", json={
+        "instruction": "ابحث عن مكتبة ثم اكتب كود يستخدمها"},
+        headers=headers)
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["persisted"] is False
+    assert body["validation_errors"] == []
+    assert body["plan"]["intent_keys"] == ["research", "code"]
+    assert [s["agent"] for s in body["steps"]] == [
+        "research", "analyst", "shadow", "coder", "tester", "security"]
+    assert body["schedule"]["wave_count"] == 4
+    assert body["dependency_report_ar"]
+    # Nothing was stored for this user.
+    assert client.get("/v1/dispatch", headers=headers).json()["count"] == 0
+    blank = client.post("/v1/dispatch/plan-preview",
+                        json={"instruction": "   "}, headers=headers)
+    assert blank.status_code in (400, 422)
+
+
+def test_new_dispatch_endpoints_isolated_per_user():
+    owner, stranger = _headers(), _headers()
+    created = _create(owner, "اكتب كود")
+    url = f"/v1/dispatch/{created['id']}"
+    assert client.get(f"{url}/report", headers=stranger).status_code == 404
+    assert client.get(f"{url}/timeline", headers=stranger).status_code == 404
+    assert client.get(f"{url}/steps/0", headers=stranger).status_code == 404
+    assert _post(stranger, f"{url}/steps/0/retry").status_code == 404
+    assert _post(stranger, f"{url}/complete-ready",
+                 {"results": {"0": "x"}}).status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Batch create, approvals/workload/retry-queue, per-assignment views
+# ---------------------------------------------------------------------------
+def test_batch_create_and_cross_assignment_views():
+    headers = _headers()
+    response = _post(headers, "/v1/dispatch/batch-create", {
+        "instructions": ["اكتب كود بايثون", "احجز موقع على الإنترنت", ""]})
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["count"] == 2 and body["invalid"] == [""]
+    approvals = client.get("/v1/dispatch/approvals", headers=headers)
+    assert approvals.status_code == 200 and approvals.json()["count"] == 1
+    pending = approvals.json()["pending"]
+    assert pending[0]["agent"] == "browser" and pending[0]["risk_level"] == "high"
+    workload = client.get("/v1/dispatch/workload", headers=headers).json()
+    agents = {entry["agent"]: entry for entry in workload["agents"]}
+    assert agents["coder"]["running"] == agents["browser"]["running"] == 1
+    assert agents["security"]["assignment_count"] == 2
+    assert workload["busiest"] and "engineering" in workload["capability_groups"]
+    queue = client.get("/v1/dispatch/retry-queue", headers=headers).json()
+    assert queue == {"queue": [], "count": 0, "needs_force_count": 0}
+    empty = _post(headers, "/v1/dispatch/batch-create",
+                  {"instructions": ["", "  "]})
+    assert empty.status_code == 400
+def test_dispatch_agent_detail_endpoint():
+    headers = _headers()
+    detail = client.get("/v1/dispatch/agents/browser", headers=headers)
+    assert detail.status_code == 200
+    body = detail.json()
+    assert body["requires_approval"] is True and body["workload"]["risk_level"] == "high"
+    assert isinstance(body["fallbacks"], list)
+    assert client.get("/v1/dispatch/agents/nope",
+                      headers=headers).status_code == 404
+    assert client.get("/v1/dispatch/agents/browser").status_code == 401
+def test_assignment_phase_acceptance_risk_parallel_views():
+    headers = _headers()
+    created = _create(headers, "احجز موقع على الإنترنت")
+    url = f"/v1/dispatch/{created['id']}"
+    phases = client.get(f"{url}/phases", headers=headers).json()
+    assert phases["phase_count"] == 2 and phases["current_phase"] == "phase-1"
+    assert phases["phases"][0]["pending_approvals"] == [0]
+    assert phases["phases"][1]["parallel_group"] == "parallel-1"
+    acceptance = client.get(f"{url}/acceptance", headers=headers).json()
+    assert acceptance["total_criteria"] == 3 and acceptance["satisfied"] == 0
+    assert acceptance["all_satisfied"] is False
+    risk = client.get(f"{url}/risk", headers=headers).json()
+    assert risk["risk_level"] == "high" and risk["pending_approvals"] == [0]
+    assert risk["gates"][0]["agent"] == "browser" and risk["gates"][0]["action_ar"]
+    parallel = client.get(f"{url}/parallel", headers=headers).json()
+    assert len(parallel["groups"]) == 1; group = parallel["groups"][0]
+    assert group["agents"] == ["security", "shadow"]
+    assert group["workload"]["parallel_possible"] is True and parallel["running_now"] == [0]
+def test_assignment_results_retry_plan_and_export_after_failure():
+    headers = _headers()
+    created = _create(headers, "اكتب كود بايثون")
+    url = f"/v1/dispatch/{created['id']}"
+    failed = _post(headers, f"{url}/steps/0/fail",
+                   {"reason": "syntax error in generated code"})
+    assert failed.status_code == 200, failed.text
+    results = client.get(f"{url}/results", headers=headers).json()
+    assert results["results"][0]["status"] == "failed"
+    assert "syntax error" in results["results"][0]["error"]
+    assert results["lines_ar"]
+    retry_plan = client.get(f"{url}/retry-plan", headers=headers).json()
+    assert retry_plan["assignment_status"] == "failed"
+    assert 0 in retry_plan["retryable_without_force"] and retry_plan["suggested_order"][0] == 0
+    queue = client.get("/v1/dispatch/retry-queue", headers=headers).json()
+    assert queue["count"] >= 1
+    assert any(item["assignment_id"] == created["id"]
+               for item in queue["queue"])
+    export = client.get(f"{url}/export", headers=headers).json()
+    assert export["assignment"]["id"] == created["id"]
+    assert export["phases"] and export["acceptance"]["criteria"]
+    assert export["report"]["next_actions_ar"] and export["retry_plan"]["candidates"]
+def test_approve_all_and_batch_notes():
+    headers = _headers()
+    created = _create(headers, "احجز موقع على الإنترنت")
+    url = f"/v1/dispatch/{created['id']}"
+    approved = _post(headers, f"{url}/approve-all")
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["approved_steps"] == [0]
+    assert approved.json()["requires_approval"] is False
+    assert _post(headers, f"{url}/approve-all").status_code == 409
+    notes = _post(headers, f"{url}/notes",
+                  {"notes": {"0": "تمت الموافقة", "1": "راجع الأمان"}})
+    assert notes.status_code == 200, notes.text
+    assert notes.json()["noted_steps"] == [0, 1]
+    steps = {s["index"]: s for s in notes.json()["steps"]}
+    assert "تمت الموافقة" in steps[0]["notes"]
+    assert _post(headers, f"{url}/notes", {"notes": {"99": "x"}}).status_code == 404
+    assert _post(headers, f"{url}/notes", {"notes": {"0": "  "}}).status_code == 400
+    assert _post(headers, f"{url}/notes", {"notes": {}}).status_code == 400
+def test_results_digest_after_completion_and_view_isolation():
+    owner, stranger = _headers(), _headers()
+    created = _create(owner, "اكتب كود بايثون")
+    url = f"/v1/dispatch/{created['id']}"
+    done = _post(owner, f"{url}/steps/0/complete", {
+        "result": "Implemented the code change and explained it; tests "
+                  "covering the change pass with no regressions and no "
+                  "secrets or unsafe patterns were introduced."})
+    assert done.status_code == 200, done.text
+    results = client.get(f"{url}/results", headers=owner).json()
+    assert results["recorded"] == 1 and results["average_evaluation_score"] is not None
+    assert results["weakest_step"]["step_index"] == 0
+    acceptance = client.get(f"{url}/acceptance", headers=owner).json()
+    assert acceptance["progress_percent"] == 33
+    for suffix in ("phases", "acceptance", "risk", "parallel", "results",
+                   "retry-plan", "export"):
+        assert client.get(f"{url}/{suffix}",
+                          headers=stranger).status_code == 404
+    assert _post(stranger, f"{url}/approve-all").status_code == 404
+    assert _post(stranger, f"{url}/notes",
+                 {"notes": {"0": "x"}}).status_code == 404
+    approvals = client.get("/v1/dispatch/approvals",
+                           headers=stranger).json()
+    assert approvals["count"] == 0

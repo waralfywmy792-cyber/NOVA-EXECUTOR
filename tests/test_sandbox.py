@@ -573,3 +573,228 @@ def test_sandbox_limits_and_validation_without_running():
 
     with pytest.raises(SandboxError):
         validate_sandbox_code("import os")
+
+
+def test_analyze_reports_structure_without_running():
+    from nova_api.services.sandbox import analyze_sandbox_code
+
+    code = (
+        "def square(n):\n    return n * n\n"
+        "values = [square(i) for i in range(5)]\n"
+        "total = sum(values)\n"
+        "print(','.join(str(v) for v in values))\n"
+        "total"
+    )
+    report = analyze_sandbox_code(code)
+    assert report["valid"] is True and report["executed"] is False
+    assert report["error"] is None
+    assert report["statements"] == 5 and report["lines"] == 6
+    assert report["functions"] == [{"name": "square", "line": 1,
+                                    "parameters": ["n"], "recursive": False}]
+    assert report["comprehensions"] == 2
+    assert report["calls"]["builtins"] == ["range", "str", "sum"]
+    assert report["calls"]["methods"] == ["join"]
+    assert report["calls"]["prints"] == 1
+    assert {"values", "total", "i", "v"} <= set(report["defined_names"])
+    assert report["complexity"]["label"] == "low"
+    assert report["warnings"] == []
+    # Analysis never executes: a division by zero is still "valid" statically.
+    assert analyze_sandbox_code("x = 1 // 0")["valid"] is True
+
+
+def test_analyze_warnings_and_invalid_code():
+    from nova_api.services.sandbox import analyze_sandbox_code
+
+    recursive = analyze_sandbox_code(
+        "def fact(n):\n    return 1 if n <= 1 else n * fact(n - 1)")
+    assert recursive["functions"][0]["recursive"] is True
+    assert any("calls itself" in warning for warning in recursive["warnings"])
+    endless = analyze_sandbox_code("while True:\n    pass")
+    assert endless["loops"] == {"for": 0, "while": 1}
+    assert any("while True" in warning for warning in endless["warnings"])
+    with_break = analyze_sandbox_code(
+        "while True:\n    break")
+    assert with_break["warnings"] == []
+    big_range = analyze_sandbox_code("list(range(100000))")
+    assert any("range larger" in warning for warning in big_range["warnings"])
+    imported = analyze_sandbox_code("import os")
+    assert imported["valid"] is False
+    assert "Import" in imported["error"]
+    assert analyze_sandbox_code("import os\nos.getcwd()")["valid"] is False
+    syntax = analyze_sandbox_code("def broken(:")
+    assert syntax["valid"] is False and syntax["executed"] is False
+    assert syntax["line"] == 1
+    with pytest.raises(SandboxError):
+        analyze_sandbox_code("")
+    with pytest.raises(SandboxError):
+        analyze_sandbox_code("x = 1\n" * 2000)
+
+
+def test_analyze_complexity_grows_with_code():
+    from nova_api.services.sandbox import analyze_sandbox_code
+
+    small = analyze_sandbox_code("x = 1")
+    bigger = analyze_sandbox_code(
+        "total = 0\nfor i in range(10):\n    for j in range(10):\n"
+        "        total += i * j\ntotal")
+    assert bigger["complexity"]["score"] > small["complexity"]["score"]
+    assert bigger["loops"] == {"for": 2, "while": 0}
+    assert bigger["max_depth"] > small["max_depth"]
+
+
+def test_sandbox_batch_isolation_and_summary():
+    from nova_api.services.sandbox import run_sandbox_batch
+
+    outcome = run_sandbox_batch([
+        "x = 41\nx + 1",          # defines x in its own interpreter
+        "x",                       # must not see the previous snippet's x
+        "print('سلام')",
+        "1 // 0",
+    ])
+    assert outcome["isolated"] is True
+    assert [item["ok"] for item in outcome["results"]] == [
+        True, False, True, False]
+    assert outcome["results"][0]["result"] == "42"
+    assert "NameError" in outcome["results"][1]["error"]
+    assert outcome["results"][2]["output"] == "سلام"
+    summary = outcome["summary"]
+    assert summary["requested"] == 4 and summary["executed"] == 4
+    assert summary["succeeded"] == 2 and summary["failed"] == 2
+    assert summary["stopped_early"] is False
+    assert summary["total_steps"] > 0
+    assert summary["total_output_chars"] == len("سلام")
+
+
+def test_sandbox_batch_stop_on_error_and_caps():
+    from nova_api.services.sandbox import run_sandbox_batch
+
+    stopped = run_sandbox_batch(["1 // 0", "print('never')"],
+                                stop_on_error=True)
+    assert stopped["summary"]["executed"] == 1
+    assert stopped["summary"]["stopped_early"] is True
+    continued = run_sandbox_batch(["1 // 0", "print('reached')"])
+    assert continued["results"][1]["output"] == "reached"
+    for bad in [[], ["1"] * 11, [42], "print(1)", None]:
+        with pytest.raises(SandboxError):
+            run_sandbox_batch(bad)
+    with pytest.raises(SandboxError):
+        run_sandbox_batch(["x = '" + "a" * 3000 + "'"] * 10)
+
+
+def test_sandbox_capabilities_match_enforcement():
+    from nova_api.services.sandbox import sandbox_capabilities
+
+    capabilities = sandbox_capabilities()
+    assert "len" in capabilities["builtins"]
+    assert "print" not in capabilities["builtins"]  # print is a statement-like call
+    for forbidden in ["open", "eval", "exec", "input", "__import__"]:
+        assert forbidden not in capabilities["builtins"]
+    assert "upper" in capabilities["methods"]
+    assert "encode" not in capabilities["methods"]
+    assert "ZeroDivisionError" in capabilities["exceptions"]
+    for forbidden in ["Import", "ImportFrom", "ClassDef", "With", "Global"]:
+        assert forbidden not in capabilities["constructs"]
+    assert "FunctionDef" in capabilities["constructs"]
+    assert capabilities["batch"] == {"max_items": 10, "isolated": True,
+                                     "max_total_chars": 20000}
+    limits = capabilities["limits"]
+    assert limits["max_batch_items"] == 10
+    assert limits["imports_allowed"] is False
+    # Everything advertised as a builtin really is callable in the sandbox.
+    for name in capabilities["builtins"]:
+        assert result_of(f"callable({name})") == "True", name
+
+
+def test_validate_sandbox_code_enriched_report():
+    from nova_api.services.sandbox import validate_sandbox_code
+
+    report = validate_sandbox_code(
+        "def double(n):\n    return n * 2\nprint(double(21))")
+    assert report["valid"] is True
+    assert report["functions"] == ["double"]
+    assert report["ast_nodes"] > 10
+    assert report["warnings"] == []
+    recursive = validate_sandbox_code(
+        "def f(n):\n    return f(n - 1) if n else 0")
+    assert any("calls itself" in warning for warning in recursive["warnings"])
+
+
+def test_sandbox_capabilities_and_limits_endpoints():
+    headers = _headers()
+    assert client.get("/v1/sandbox/capabilities").status_code == 401
+    response = client.get("/v1/sandbox/capabilities", headers=headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["counts"]["builtins"] == len(body["capabilities"]["builtins"])
+    assert body["counts"]["methods"] > 50
+    limits = client.get("/v1/sandbox/limits", headers=headers).json()["limits"]
+    assert limits["max_code_chars"] == 4000
+    assert limits["max_batch_items"] == 10
+    assert limits["workspace_access"] is False
+    assert limits["network_allowed"] is False
+
+
+def test_sandbox_examples_endpoints():
+    headers = _headers()
+    assert client.get("/v1/sandbox/examples").status_code == 401
+    listing = client.get("/v1/sandbox/examples", headers=headers)
+    assert listing.status_code == 200
+    examples = listing.json()["examples"]
+    assert listing.json()["count"] == len(examples) >= 6
+    assert all(example["title_ar"] and example["code"] for example in examples)
+    # Every advertised example must really run in the sandbox.
+    for example in examples:
+        ran = client.post(f"/v1/sandbox/examples/{example['id']}/run",
+                          headers=headers)
+        assert ran.status_code == 200, example["id"]
+        assert ran.json()["example"]["id"] == example["id"]
+    squares = client.post("/v1/sandbox/examples/sum_squares/run",
+                          headers=headers).json()
+    assert squares["output"] == "385" and squares["result"] == "385"
+    missing = client.post("/v1/sandbox/examples/nope/run", headers=headers)
+    assert missing.status_code == 404
+
+
+def test_sandbox_analyze_and_check_endpoints():
+    headers = _headers()
+    analysed = client.post("/v1/sandbox/analyze", headers=headers, json={
+        "code": "def f(n):\n    return n * 2\nprint(f(3))"})
+    assert analysed.status_code == 200
+    analysis = analysed.json()["analysis"]
+    assert analysis["valid"] is True and analysis["executed"] is False
+    assert analysis["functions"][0]["name"] == "f"
+    refused = client.post("/v1/sandbox/analyze", headers=headers,
+                          json={"code": "import os"})
+    assert refused.json()["analysis"]["valid"] is False
+    checked = client.post("/v1/sandbox/check", headers=headers, json={
+        "code": "total = 0\nfor i in range(3):\n    total += i"})
+    assert checked.status_code == 200
+    body = checked.json()
+    assert body["valid_syntax"] is True and body["whitelist_valid"] is True
+    assert body["loops"] == {"for": 1, "while": 0}
+    assert "total" in body["defined_names"]
+    blocked = client.post("/v1/sandbox/check", headers=headers,
+                          json={"code": "import os"})
+    assert blocked.json()["blocked_imports"] == ["os"]
+    assert blocked.json()["whitelist_valid"] is False
+    assert blocked.json()["would_run"] is False
+
+
+def test_sandbox_batch_endpoint():
+    headers = _headers()
+    assert client.post("/v1/sandbox/batch",
+                       json={"codes": ["1+1"]}).status_code == 401
+    response = client.post("/v1/sandbox/batch", headers=headers, json={
+        "codes": ["print(6*7)", "x = 1\nx", "import os"]})
+    assert response.status_code == 200
+    body = response.json()
+    assert [item["ok"] for item in body["results"]] == [True, True, False]
+    assert body["results"][0]["output"] == "42"
+    assert body["summary"]["succeeded"] == 2
+    assert body["isolated"] is True
+    too_many = client.post("/v1/sandbox/batch", headers=headers,
+                           json={"codes": ["1"] * 11})
+    assert too_many.status_code == 422
+    empty = client.post("/v1/sandbox/batch", headers=headers,
+                        json={"codes": []})
+    assert empty.status_code == 422

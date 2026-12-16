@@ -21,16 +21,27 @@ from sqlalchemy.orm import Session
 from nova_api.config import settings
 from nova_api.db import get_db
 from nova_api.models import AuditEvent, ChatMessage, Conversation, User, VaultSecret
+from nova_api.schemas import chat as chat_schemas
 from nova_api.schemas.chat import (
+    BulkConversationDeleteRequest,
+    BulkConversationDeleteResponse,
     ChatContextInfo,
     ChatRequest,
     ChatResponse,
     ContextPreviewResponse,
     ConversationCreateRequest,
+    ConversationDuplicateRequest,
+    ConversationDuplicateResponse,
+    ConversationExportMessage,
+    ConversationExportResponse,
     ConversationRenameRequest,
+    ConversationStatsResponse,
+    ConversationTruncateRequest,
+    ConversationTruncateResponse,
     TitleSuggestionRequest,
     TitleSuggestionResponse,
 )
+from nova_api.services import preferences as preference_service
 from nova_api.services.dependencies import current_user
 from nova_api.services.llm import (
     AIProviderError,
@@ -194,6 +205,15 @@ def chat_provider(user: User = Depends(current_user),
 async def chat(payload: ChatRequest, user: User = Depends(current_user),
                db: Session = Depends(get_db)) -> ChatResponse:
     latest = payload.messages[-1]
+    # Saved preferences supply defaults only for fields the client did
+    # not send explicitly; an explicit value always wins.
+    saved = preference_service.get_preferences(db, user)
+    if "context_messages" not in payload.model_fields_set:
+        payload.context_messages = int(saved.get(
+            "chat_context_messages", payload.context_messages))
+    if "include_memory" not in payload.model_fields_set:
+        payload.include_memory = bool(saved.get(
+            "memory_enabled", payload.include_memory))
     if latest.role != "user":
         raise HTTPException(
             status_code=422,
@@ -389,6 +409,62 @@ def search_conversations(
             "hits": hits[:limit]}
 
 
+@router.get("/conversations/stats",
+            response_model=ConversationStatsResponse)
+def conversation_stats(user: User = Depends(current_user),
+                       db: Session = Depends(get_db)):
+    """Aggregates over the caller's conversations; no message bodies."""
+    conversations = db.scalars(
+        select(Conversation).where(Conversation.user_id == user.id)).all()
+    if not conversations:
+        return ConversationStatsResponse()
+    ids = [row.id for row in conversations]
+    per_conversation = dict(db.execute(
+        select(ChatMessage.conversation_id, func.count(ChatMessage.id))
+        .where(ChatMessage.conversation_id.in_(ids))
+        .group_by(ChatMessage.conversation_id)).all())
+    by_role = dict(db.execute(
+        select(ChatMessage.role, func.count(ChatMessage.id))
+        .where(ChatMessage.conversation_id.in_(ids))
+        .group_by(ChatMessage.role)).all())
+    total_chars = db.scalar(
+        select(func.coalesce(func.sum(func.length(ChatMessage.content)), 0))
+        .where(ChatMessage.conversation_id.in_(ids))) or 0
+    week_ago = datetime.now(timezone.utc) - timedelta(days=7)
+    recent_messages = db.scalar(
+        select(func.count(ChatMessage.id)).where(
+            ChatMessage.conversation_id.in_(ids),
+            ChatMessage.created_at >= week_ago)) or 0
+    total_messages = sum(per_conversation.values())
+    last_activity = max(
+        (row.updated_at for row in conversations if row.updated_at),
+        default=None)
+    return ConversationStatsResponse(
+        total_conversations=len(conversations),
+        empty_conversations=sum(
+            1 for row in conversations
+            if per_conversation.get(row.id, 0) == 0),
+        total_messages=total_messages,
+        user_messages=int(by_role.get("user", 0)),
+        assistant_messages=int(by_role.get("assistant", 0)),
+        total_chars=int(total_chars),
+        average_messages_per_conversation=round(
+            total_messages / len(conversations), 2),
+        average_message_chars=round(
+            int(total_chars) / total_messages, 2) if total_messages else 0.0,
+        longest_conversation_messages=max(per_conversation.values(),
+                                          default=0),
+        conversations_last_7_days=sum(
+            1 for row in conversations
+            if row.created_at and _aware(row.created_at) >= week_ago),
+        messages_last_7_days=int(recent_messages),
+        last_activity_at=last_activity.isoformat() if last_activity else None)
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
 @router.get("/conversations/{conversation_id}")
 def get_conversation(conversation_id: UUID,
                      user: User = Depends(current_user),
@@ -535,3 +611,190 @@ def delete_conversation(conversation_id: UUID,
     db.delete(conversation)
     db.commit()
     return None
+
+
+@router.post("/conversations/bulk-delete",
+             response_model=BulkConversationDeleteResponse)
+def bulk_delete_conversations(
+        payload: BulkConversationDeleteRequest,
+        user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Delete several own conversations; foreign/missing ids are counted,
+    never revealed or touched."""
+    wanted = [str(item) for item in payload.conversation_ids]
+    rows = db.scalars(select(Conversation).where(
+        Conversation.id.in_(wanted),
+        Conversation.user_id == user.id)).all()
+    deleted_ids = []
+    for row in rows:
+        _audit(db, user, "conversation.deleted", row.id, bulk=True)
+        deleted_ids.append(UUID(str(row.id)))
+        db.delete(row)
+    db.commit()
+    return BulkConversationDeleteResponse(
+        deleted=len(deleted_ids),
+        not_found=len(wanted) - len(deleted_ids),
+        deleted_ids=deleted_ids)
+
+
+@router.post("/conversations/{conversation_id}/duplicate",
+             response_model=ConversationDuplicateResponse,
+             status_code=status.HTTP_201_CREATED)
+def duplicate_conversation(conversation_id: UUID,
+                           payload: ConversationDuplicateRequest,
+                           user: User = Depends(current_user),
+                           db: Session = Depends(get_db)):
+    """Copy a conversation so a thread can branch without losing it."""
+    source = _own_conversation(db, user, conversation_id)
+    total = db.scalar(select(func.count(ChatMessage.id)).where(
+        ChatMessage.conversation_id == source.id)) or 0
+    query = select(ChatMessage).where(
+        ChatMessage.conversation_id == source.id)
+    if payload.latest_only:
+        rows = list(reversed(db.scalars(query.order_by(
+            ChatMessage.created_at.desc(), ChatMessage.id.desc())
+            .limit(payload.max_messages)).all()))
+    else:
+        rows = db.scalars(query.order_by(
+            ChatMessage.created_at, ChatMessage.id)
+            .limit(payload.max_messages)).all()
+    now = datetime.now(timezone.utc)
+    title = payload.title or f"{source.title} (copy)"[:120]
+    clone = Conversation(user_id=user.id, title=title,
+                         created_at=now, updated_at=now)
+    db.add(clone)
+    db.flush()
+    for offset, message in enumerate(rows):
+        db.add(ChatMessage(
+            conversation_id=clone.id, role=message.role,
+            content=message.content,
+            created_at=now + timedelta(microseconds=offset)))
+    _audit(db, user, "conversation.duplicated", clone.id,
+           source_conversation_id=source.id, copied_messages=len(rows))
+    db.commit()
+    return ConversationDuplicateResponse(
+        id=UUID(str(clone.id)),
+        source_conversation_id=UUID(str(source.id)), title=title,
+        copied_messages=len(rows), source_messages=int(total),
+        truncated=int(total) > len(rows))
+
+
+@router.get("/conversations/{conversation_id}/export",
+            response_model=ConversationExportResponse)
+def export_conversation(
+        conversation_id: UUID,
+        format: Literal["json", "markdown"] = "json",
+        redact: bool = False,
+        limit: int = Query(default=500, ge=1, le=1000),
+        user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Export one own conversation as JSON data or a markdown document."""
+    conversation = _own_conversation(db, user, conversation_id)
+    rows = db.scalars(select(ChatMessage).where(
+        ChatMessage.conversation_id == conversation.id)
+        .order_by(ChatMessage.created_at, ChatMessage.id)
+        .limit(limit)).all()
+    messages = [ConversationExportMessage(
+        role=row.role,
+        content=redact_sensitive(row.content) if redact else row.content,
+        created_at=row.created_at.isoformat() if row.created_at else None)
+        for row in rows]
+    markdown = None
+    if format == "markdown":
+        lines = [f"# {conversation.title}", ""]
+        for message in messages:
+            speaker = "User" if message.role == "user" else "NOVA"
+            lines += [f"## {speaker}", "", message.content, ""]
+        markdown = "\n".join(lines).rstrip() + "\n"
+    _audit(db, user, "conversation.exported", conversation.id,
+           format=format, messages=len(messages), redacted=redact)
+    db.commit()
+    return ConversationExportResponse(
+        conversation_id=UUID(str(conversation.id)),
+        title=conversation.title, format=format,
+        exported_at=datetime.now(timezone.utc).isoformat(),
+        message_count=len(messages), redacted=redact,
+        messages=messages if format == "json" else [],
+        markdown=markdown)
+
+
+@router.post("/conversations/{conversation_id}/truncate",
+             response_model=ConversationTruncateResponse)
+def truncate_conversation(conversation_id: UUID,
+                          payload: ConversationTruncateRequest,
+                          user: User = Depends(current_user),
+                          db: Session = Depends(get_db)):
+    """Drop all but the newest ``keep_last`` messages (owner only)."""
+    conversation = _own_conversation(db, user, conversation_id)
+    rows = db.scalars(select(ChatMessage).where(
+        ChatMessage.conversation_id == conversation.id)
+        .order_by(ChatMessage.created_at, ChatMessage.id)).all()
+    excess = rows[:-payload.keep_last] if payload.keep_last else list(rows)
+    for row in excess:
+        db.delete(row)
+    conversation.updated_at = datetime.now(timezone.utc)
+    _audit(db, user, "conversation.truncated", conversation.id,
+           removed_messages=len(excess), kept_messages=len(rows) - len(excess))
+    db.commit()
+    return ConversationTruncateResponse(
+        conversation_id=UUID(str(conversation.id)),
+        kept_messages=len(rows) - len(excess),
+        removed_messages=len(excess))
+
+
+def _message_dicts(db: Session, conversation: Conversation,
+                   limit: int = 1000) -> list[dict]:
+    rows = db.scalars(select(ChatMessage).where(
+        ChatMessage.conversation_id == conversation.id)
+        .order_by(ChatMessage.created_at, ChatMessage.id).limit(limit)).all()
+    return [{"role": row.role, "content": row.content, "created_at":
+             row.created_at.isoformat() if row.created_at else None}
+            for row in rows]
+
+
+@router.get("/conversations/{conversation_id}/digest",
+            response_model=chat_schemas.ConversationDigestResponse)
+def conversation_digest(conversation_id: UUID, keyword_limit: int = Query(
+        default=10, ge=1, le=50), user: User = Depends(current_user),
+        db: Session = Depends(get_db)):
+    """Local digest (keywords/questions/actions/tone/summary) from
+    stored messages only; no provider call, foreign ids read as 404."""
+    conversation = _own_conversation(db, user, conversation_id)
+    data = chat_schemas.conversation_digest_data(_message_dicts(db, conversation),
+                                    keyword_limit=keyword_limit)
+    return chat_schemas.ConversationDigestResponse(
+        conversation_id=UUID(str(conversation.id)), title=conversation.title,
+        **data)
+
+
+@router.get("/conversations/{conversation_id}/title/candidates",
+            response_model=chat_schemas.TitleCandidatesResponse)
+def conversation_title_candidates(conversation_id: UUID,
+                                  limit: int = Query(default=5, ge=1, le=10),
+                                  max_length: int = Query(default=60, ge=10, le=120),
+                                  user: User = Depends(current_user),
+                                  db: Session = Depends(get_db)):
+    """Alternative titles derived locally; nothing is renamed here."""
+    conversation = _own_conversation(db, user, conversation_id)
+    messages = _message_dicts(db, conversation, limit=50)
+    return chat_schemas.TitleCandidatesResponse(
+        conversation_id=UUID(str(conversation.id)), based_on_messages=len(messages),
+        current_title=conversation.title,
+        candidates=chat_schemas.title_candidates(messages, limit=limit,
+                                    max_length=max_length))
+
+
+@router.get("/chat/activity", response_model=chat_schemas.ConversationActivityResponse)
+def chat_activity(days: int = Query(default=14, ge=1, le=90),
+                  user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """The caller's message activity per day/hour (UTC, zero-filled)."""
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    stamps = db.scalars(select(ChatMessage.created_at).join(
+        Conversation, ChatMessage.conversation_id == Conversation.id).where(
+        Conversation.user_id == user.id, ChatMessage.created_at >= since)).all()
+    daily = [chat_schemas.ActivityDay(**bucket) for bucket in
+             chat_schemas.activity_buckets(list(stamps), days=days)]
+    busiest = max(daily, key=lambda day: day.count, default=None)
+    return chat_schemas.ConversationActivityResponse(
+        days=days, total_messages=len(stamps),
+        active_days=sum(1 for day in daily if day.count),
+        busiest_day=busiest if busiest and busiest.count else None,
+        daily=daily, hourly=chat_schemas.hourly_activity(list(stamps)))
