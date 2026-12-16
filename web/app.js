@@ -26,7 +26,18 @@ function addMessage(role, text, extraClass) {
   }
   const bubble = document.createElement("div");
   bubble.className = "bubble";
-  bubble.textContent = text;
+  if (extraClass === "typing") {
+    const label = document.createElement("span");
+    label.textContent = text;
+    const dots = document.createElement("span");
+    dots.className = "typing-dots";
+    dots.setAttribute("aria-hidden", "true");
+    dots.append(document.createElement("i"), document.createElement("i"),
+      document.createElement("i"));
+    bubble.append(label, dots);
+  } else {
+    bubble.textContent = text;
+  }
   row.appendChild(bubble);
   messagesEl.appendChild(row);
   scrollDown();
@@ -49,9 +60,12 @@ async function api(path, body) {
 
 function randomGuest() {
   const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const digits = String(Math.floor(1000 + Math.random() * 9000));
   return {
     email: "guest-" + id + "@example.com",
-    password: "Vax-guest-" + id + "-2026!",
+    /* Unrelated passphrase: the password policy rejects passwords
+       containing the email name, so the id must not repeat here. */
+    password: "Qamar-Sahara-" + digits + "!z",
   };
 }
 
