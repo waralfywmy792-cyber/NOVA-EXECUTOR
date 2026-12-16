@@ -13,6 +13,7 @@ from vax_api.config import settings
 from vax_api.db import get_db
 from vax_api.models import (
     AccountToken,
+    AccessInvite,
     AuditEvent,
     LoginAttempt,
     RevokedAccessToken,
@@ -143,6 +144,22 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
     enforce_password_policy(payload.password, email)
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
+    owner_email = normalize_email(settings.owner_email) if settings.owner_email else None
+    is_first_owner = bool(owner_email and email == owner_email and
+                          db.scalar(select(func.count(User.id))) == 0)
+    invite = None
+    if settings.invite_only or settings.environment.casefold() == "production":
+        if not is_first_owner:
+            if not payload.invite_code:
+                raise HTTPException(status_code=403, detail="VAX is currently invite-only.")
+            invite = db.scalar(select(AccessInvite).where(
+                AccessInvite.token_hash == _hash(payload.invite_code),
+                AccessInvite.revoked_at.is_(None),
+                AccessInvite.expires_at > datetime.now(timezone.utc),
+                AccessInvite.uses < AccessInvite.max_uses))
+            if invite is None or (invite.email and normalize_email(invite.email) != email):
+                raise HTTPException(status_code=403, detail="Invitation is invalid or expired.")
+            invite.uses += 1
     user = User(email=email, password_hash=hash_password(payload.password))
     db.add(user)
     db.flush()
@@ -763,3 +780,33 @@ def check_password_batch(payload: PasswordBatchCheckRequest):
                for candidate in payload.passwords]
     return PasswordBatchCheckResponse(
         results=results, **summarise_password_batch(results))
+
+
+class InviteCreate(BaseModel):
+    email: EmailStr | None = None
+    max_uses: int = Field(default=1, ge=1, le=20)
+    expires_hours: int = Field(default=72, ge=1, le=720)
+
+
+@router.post("/auth/invites", status_code=status.HTTP_201_CREATED)
+def create_invite(payload: InviteCreate, user: User = Depends(current_user),
+                  db: Session = Depends(get_db)):
+    """Owner-only invitation issuance. The raw code is returned once."""
+    owner_email = normalize_email(settings.owner_email) if settings.owner_email else None
+    if not owner_email or normalize_email(user.email) != owner_email:
+        raise HTTPException(status_code=403, detail="Owner access required.")
+    raw = secrets.token_urlsafe(32)
+    invite = AccessInvite(
+        token_hash=_hash(raw),
+        email=normalize_email(str(payload.email)) if payload.email else None,
+        created_by=user.id, max_uses=payload.max_uses,
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=payload.expires_hours))
+    db.add(invite)
+    db.add(AuditEvent(user_id=user.id, event_type="access.invite_created",
+                      details={"invite_id": invite.id, "email_restricted": bool(invite.email),
+                               "max_uses": invite.max_uses}))
+    db.commit()
+    return {"invite_code": raw, "expires_at": invite.expires_at.isoformat(),
+            "max_uses": invite.max_uses, "email_restricted": bool(invite.email),
+            "warning": "Copy this code now; it cannot be retrieved again."}
+
