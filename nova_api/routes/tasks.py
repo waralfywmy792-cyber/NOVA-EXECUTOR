@@ -10,9 +10,7 @@ from nova_api.services.dependencies import current_user
 from nova_api.services.approval import assess_instruction
 from nova_api.services.policy import is_allowed_request
 from nova_api.services.vault import decrypt_secret
-from nova_api.services.llm import AIProviderError, AIProviderNotConfigured
 from nova_api.agents.planner import plan
-from nova_api.agents.runtime import run_agent_pipeline
 
 router = APIRouter()
 
@@ -20,7 +18,8 @@ def _task_response(task: Task) -> TaskResponse:
     messages = {
         "rejected":"Rejected by the initial safety policy.",
         "awaiting_approval":"Waiting for explicit human approval.",
-        "queued":"Saved and ready for an analysis run. No external action has been executed.",
+        "queued":"Saved and ready for scheduling. No external action has been executed.",
+        "scheduled":"Added to the background NOVA worker queue.",
         "running":"NOVA agents are analyzing this task.",
         "completed":"Analysis completed. No external action was executed.",
         "failed":"The analysis run failed. Review the error and try again.",
@@ -65,58 +64,37 @@ def get_task(task_id: UUID, user: User = Depends(current_user), db: Session = De
         raise HTTPException(status_code=404, detail="Task not found")
     return _task_response(task)
 
-@router.post("/tasks/{task_id}/run", response_model=TaskResponse)
-async def run_task(task_id: UUID, user: User = Depends(current_user), db: Session = Depends(get_db)) -> TaskResponse:
+@router.post("/tasks/{task_id}/run", response_model=TaskResponse, status_code=status.HTTP_202_ACCEPTED)
+def run_task(task_id: UUID, user: User = Depends(current_user), db: Session = Depends(get_db)) -> TaskResponse:
     task = db.scalar(select(Task).where(Task.id == str(task_id), Task.user_id == user.id))
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
     if task.status != "queued":
-        raise HTTPException(status_code=409, detail="Only queued tasks can be run. High-impact tasks need approval first.")
+        raise HTTPException(status_code=409, detail="Only queued tasks can be scheduled. High-impact tasks need approval first.")
     if task.requires_approval:
         approval = db.scalar(select(Approval).where(Approval.task_id == task.id, Approval.decision == "approved"))
         if approval is None:
             raise HTTPException(status_code=403, detail="Human approval is required before this task can run.")
+    if settings.ai_provider.casefold() not in {"openai", "openai_compatible"}:
+        raise HTTPException(status_code=503, detail="Configure NOVA_AI_PROVIDER on the server before scheduling tasks.")
     secret = db.scalar(select(VaultSecret).where(
         VaultSecret.user_id == user.id, VaultSecret.provider == settings.ai_provider, VaultSecret.label == "default"
     ))
-    user_key = None
     if secret is not None:
         try:
-            user_key = decrypt_secret(secret.encrypted_value)
+            decrypt_secret(secret.encrypted_value)
         except ValueError as exc:
             raise HTTPException(status_code=503, detail="Stored provider credential cannot be decrypted; check NOVA_VAULT_ENCRYPTION_KEY.") from exc
-
-    # Atomic transition prevents two concurrent requests from running the same task.
+    elif not settings.ai_api_key:
+        raise HTTPException(status_code=503, detail="Save a provider key in NOVA VAULT or configure NOVA_AI_API_KEY on the server.")
     transition = db.execute(
         update(Task).where(Task.id == str(task_id), Task.user_id == user.id, Task.status == "queued")
-        .values(status="running")
+        .values(status="scheduled", started_at=None)
     )
     if transition.rowcount != 1:
         db.rollback()
-        raise HTTPException(status_code=409, detail="This task has already started or changed state.")
-    db.add(AuditEvent(user_id=user.id, task_id=task.id, event_type="task.analysis.started", details={}))
-    db.commit()
-    try:
-        result = await run_agent_pipeline(task.instruction, api_key=user_key)
-    except AIProviderNotConfigured as exc:
-        task.status = "queued"
-        db.add(AuditEvent(user_id=user.id, task_id=task.id, event_type="task.analysis.blocked", details={"reason":"provider_not_configured"}))
-        db.commit()
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-    except AIProviderError as exc:
-        task.status = "failed"
-        db.add(AuditEvent(user_id=user.id, task_id=task.id, event_type="task.analysis.failed", details={"reason":"provider_error"}))
-        db.commit()
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    except Exception as exc:
-        task.status = "failed"
-        db.add(AuditEvent(user_id=user.id, task_id=task.id, event_type="task.analysis.failed", details={"reason":"internal_error"}))
-        db.commit()
-        raise HTTPException(status_code=500, detail="The analysis pipeline failed unexpectedly.") from exc
-    task.result = result
-    task.status = "completed"
-    db.add(AuditEvent(user_id=user.id, task_id=task.id, event_type="task.analysis.completed",
-                      details={"pipeline":result["pipeline"],"agents":[x["key"] for x in result["agents"]]}))
+        raise HTTPException(status_code=409, detail="This task has already been scheduled or changed state.")
+    db.add(AuditEvent(user_id=user.id, task_id=task.id, event_type="task.analysis.scheduled", details={}))
     db.commit()
     db.refresh(task)
     return _task_response(task)

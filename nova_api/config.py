@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
@@ -13,6 +14,8 @@ class Settings(BaseSettings):
     auth_secret: str | None = None
     auth_token_minutes: int = 60
     vault_encryption_key: str | None = None
+    worker_poll_seconds: float = Field(default=3.0, gt=0, le=60)
+    worker_stale_minutes: int = Field(default=20, ge=2, le=1440)
     log_level: str = "INFO"
     model_config = SettingsConfigDict(env_prefix="NOVA_", env_file=".env", extra="ignore")
 

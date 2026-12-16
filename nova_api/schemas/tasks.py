@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 
 class TaskStatus(StrEnum):
     QUEUED = "queued"
+    SCHEDULED = "scheduled"
     AWAITING_APPROVAL = "awaiting_approval"
     RUNNING = "running"
     COMPLETED = "completed"

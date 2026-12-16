@@ -118,22 +118,15 @@ def test_high_impact_task_requires_approval_and_never_executes():
     assert decision.json()["execution_started"] is False
     assert decision.json()["task_status"] == "queued"
 
-def test_run_queued_task_through_three_agent_pipeline(monkeypatch):
-    async def fake_pipeline(instruction, api_key=None):
-        return {"pipeline":"test-pipeline","agents":[
-            {"key":"brain","output":"plan"},
-            {"key":"analyst","output":"analysis"},
-            {"key":"shadow","output":"review"}],
-            "external_actions_executed":False}
-    monkeypatch.setattr("nova_api.routes.tasks.run_agent_pipeline", fake_pipeline)
+def test_task_run_is_enqueued_for_worker(monkeypatch):
+    monkeypatch.setattr(settings, "ai_provider", "openai")
+    monkeypatch.setattr(settings, "ai_api_key", "test-server-key-for-queue")
     headers = signed_in_client()
     task = client.post("/v1/tasks", headers=headers,
                        json={"instruction":"Analyze a public climate report"}).json()
     response = client.post(f"/v1/tasks/{task['id']}/run", headers=headers)
-    assert response.status_code == 200, response.text
-    assert response.json()["status"] == "completed"
-    assert response.json()["result"]["pipeline"] == "test-pipeline"
-    assert response.json()["result"]["external_actions_executed"] is False
+    assert response.status_code == 202
+    assert response.json()["status"] == "scheduled"
 
 def test_vault_encrypts_and_never_returns_secret():
     headers = signed_in_client()
