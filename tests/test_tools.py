@@ -55,3 +55,14 @@ def test_tools_endpoint_requires_login_and_runs():
     )
     assert ran.status_code == 200
     assert ran.json()["output"]["result"] == 14
+
+
+def test_expanded_tools_answer_correctly():
+    assert run_tool("slugify", {"text": "Hello NOVA World!"})["output"]["slug"] == "hello-nova-world"
+    assert run_tool("temperature_convert", {"value": 100, "from": "c"})["output"]["fahrenheit"] == 212.0
+    assert run_tool("days_between", {"start": "2026-12-16", "end": "2026-12-25"})["output"]["days"] == 9
+    stats = run_tool("number_stats", {"numbers": [1, 2, 3, 4]})["output"]
+    assert stats["mean"] == 2.5 and stats["median"] == 2.5
+    encoded = run_tool("base64_encode", {"text": "سلام"})["output"]["base64"]
+    assert run_tool("base64_decode", {"base64": encoded})["output"]["text"] == "سلام"
+    assert run_tool("csv_to_json", {"csv": "a,b\n1,2"})["output"]["rows"] == [{"a": "1", "b": "2"}]

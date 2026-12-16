@@ -42,10 +42,19 @@ class Task(Base):
     user: Mapped[User] = relationship(back_populates="tasks")
 
 class Approval(Base):
+    """Human approval for a task or a high-risk tool call, with expiry."""
     __tablename__ = "nova_approvals"
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
-    task_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("nova_tasks.id", ondelete="CASCADE"), index=True)
-    decision: Mapped[str] = mapped_column(String(16), default="pending")
+    task_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), ForeignKey("nova_tasks.id", ondelete="CASCADE"), index=True, nullable=True)
+    user_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), ForeignKey("nova_users.id", ondelete="CASCADE"), index=True, nullable=True)
+    kind: Mapped[str] = mapped_column(String(16), default="task", nullable=False, server_default="task")
+    tool_name: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    tool_args: Mapped[dict] = mapped_column(JSON, default=dict)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    decision: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    decision_reason: Mapped[str] = mapped_column(Text, default="")
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -103,3 +112,29 @@ class LoginAttempt(Base):
     ip_hash: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
     succeeded: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True, nullable=False)
+
+
+class MemoryEntry(Base):
+    """Long-term per-user memory: notes, preferences and facts."""
+    __tablename__ = "nova_memory_entries"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("nova_users.id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(160))
+    content: Mapped[str] = mapped_column(Text)
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+    importance: Mapped[int] = mapped_column(default=3, nullable=False)
+    pinned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class AgentAssignment(Base):
+    """One dispatched plan, split across specialist agents with live status."""
+    __tablename__ = "nova_agent_assignments"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("nova_users.id", ondelete="CASCADE"), index=True)
+    instruction: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(24), default="running", index=True)
+    steps: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)

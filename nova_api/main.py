@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from nova_api.config import settings
@@ -13,6 +14,9 @@ from nova_api.routes.auth import router as auth_router
 from nova_api.routes.approvals import router as approvals_router
 from nova_api.routes.vault import router as vault_router
 from nova_api.routes.tools import router as tools_router
+from nova_api.routes.sandbox import router as sandbox_router
+from nova_api.routes.memory import router as memory_router
+from nova_api.routes.dispatch import router as dispatch_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -25,7 +29,20 @@ app = FastAPI(title=settings.app_name, version="0.5.0",
 
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    declared = request.headers.get("content-length")
+    if declared is not None:
+        try:
+            too_big = int(declared) > settings.max_request_bytes
+        except ValueError:
+            too_big = True
+        if too_big:
+            return JSONResponse(status_code=413, content={"detail": "Request body too large."})
     response = await call_next(request)
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+        "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'"
+    )
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
@@ -43,6 +60,9 @@ app.include_router(auth_router, prefix="/v1", tags=["authentication"])
 app.include_router(approvals_router, prefix="/v1", tags=["approvals"])
 app.include_router(vault_router, prefix="/v1", tags=["vault"])
 app.include_router(tools_router, prefix="/v1", tags=["tools"])
+app.include_router(sandbox_router, prefix="/v1", tags=["sandbox"])
+app.include_router(memory_router, prefix="/v1", tags=["memory"])
+app.include_router(dispatch_router, prefix="/v1", tags=["dispatch"])
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 app.mount("/web", StaticFiles(directory=WEB_DIR), name="web")

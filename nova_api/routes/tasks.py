@@ -7,7 +7,7 @@ from nova_api.db import get_db
 from nova_api.models import Task, Approval, AuditEvent, User, VaultSecret
 from nova_api.schemas.tasks import TaskCreate, TaskResponse, TaskStatus
 from nova_api.services.dependencies import current_user
-from nova_api.services.approval import assess_instruction
+from nova_api.services.approval import assess_instruction, new_approval_expiry
 from nova_api.services.policy import is_allowed_request
 from nova_api.services.vault import decrypt_secret
 from nova_api.agents.planner import plan
@@ -50,7 +50,7 @@ def create_task(payload: TaskCreate, user: User = Depends(current_user), db: Ses
     db.add(task)
     db.flush()
     if task.requires_approval:
-        db.add(Approval(task_id=task.id))
+        db.add(Approval(task_id=task.id, user_id=user.id, kind="task", reason=decision.reason, expires_at=new_approval_expiry()))
     db.add(AuditEvent(user_id=user.id, task_id=task.id, event_type="task.created",
                       details={"status":task.status,"risk":task.risk_level}))
     db.commit()

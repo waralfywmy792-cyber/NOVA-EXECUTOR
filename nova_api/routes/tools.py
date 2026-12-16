@@ -4,7 +4,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from nova_api.db import get_db
-from nova_api.models import AuditEvent, User
+from nova_api.models import Approval, AuditEvent, User
+from nova_api.services.approval import new_approval_expiry
 from nova_api.services.dependencies import current_user
 from nova_api.services.tools import ToolApprovalRequired, ToolError, list_tools, run_tool
 
@@ -30,12 +31,24 @@ def run(
     try:
         result = run_tool(name, payload.args, approved=False)
     except ToolApprovalRequired as exc:
+        approval = Approval(
+            user_id=user.id, kind="tool", tool_name=name,
+            tool_args=payload.args,
+            reason=f"High-risk tool {name} requires explicit human approval.",
+            expires_at=new_approval_expiry(),
+        )
+        db.add(approval)
+        db.flush()
         db.add(AuditEvent(
             user_id=user.id, event_type="tool.approval_required",
-            details={"tool": name},
+            details={"tool": name, "approval_id": approval.id},
         ))
         db.commit()
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
+        raise HTTPException(status_code=403, detail={
+            "message": str(exc),
+            "approval_id": approval.id,
+            "expires_at": approval.expires_at.isoformat(),
+        }) from exc
     except ToolError as exc:
         db.add(AuditEvent(
             user_id=user.id, event_type="tool.failed",

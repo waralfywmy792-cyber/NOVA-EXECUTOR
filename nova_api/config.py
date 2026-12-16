@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     worker_max_attempts: int = Field(default=3, ge=1, le=8)
     worker_retry_base_seconds: float = Field(default=2.0, ge=0.1, le=120)
     log_level: str = "INFO"
+    approval_ttl_minutes: int = Field(default=60, ge=1, le=10080)
+    integration_allowed_hosts: str = ""
+    integration_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
+    integration_max_response_bytes: int = Field(default=262144, ge=1024, le=5242880)
+    max_request_bytes: int = Field(default=1048576, ge=16384, le=10485760)
     model_config = SettingsConfigDict(env_prefix="NOVA_", env_file=".env", extra="ignore")
 
 settings = Settings()

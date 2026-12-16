@@ -39,6 +39,24 @@ def initialize_database() -> None:
                     "ALTER TABLE nova_users "
                     "ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0"
                 ))
+    if inspector.has_table("nova_approvals"):
+        columns = {c["name"] for c in inspector.get_columns("nova_approvals")}
+        upgrades = {
+            "user_id": "VARCHAR(36)",
+            "kind": "VARCHAR(16) NOT NULL DEFAULT 'task'",
+            "tool_name": "VARCHAR(80)",
+            "tool_args": "JSON DEFAULT '{}'",
+            "reason": "TEXT DEFAULT ''",
+            "decision_reason": "TEXT DEFAULT ''",
+            "expires_at": "TIMESTAMP WITH TIME ZONE",
+            "executed_at": "TIMESTAMP WITH TIME ZONE",
+        }
+        for name, ddl in upgrades.items():
+            if name not in columns:
+                with engine.begin() as conn:
+                    conn.execute(text(
+                        f"ALTER TABLE nova_approvals ADD COLUMN {name} {ddl}"
+                    ))
     if inspector.has_table("nova_vault_secrets"):
         columns = {c["name"] for c in inspector.get_columns("nova_vault_secrets")}
         upgrades = {
