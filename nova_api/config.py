@@ -1,0 +1,17 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    app_name: str = "NOVA EXECUTOR"
+    environment: str = "development"
+    api_host: str = "0.0.0.0"
+    api_port: int = 8000
+    database_url: str | None = None
+    ai_provider: str = "none"
+    ai_api_key: str | None = None
+    log_level: str = "INFO"
+
+    model_config = SettingsConfigDict(env_prefix="NOVA_", env_file=".env", extra="ignore")
+
+
+settings = Settings()
