@@ -28,7 +28,10 @@ async def test_worker_claims_and_completes_scheduled_task(monkeypatch):
     queued = client.post(f"/v1/tasks/{task['id']}/run",headers=headers)
     assert queued.status_code == 202
     assert queued.json()["status"] == "scheduled"
-    assert await process_next_task() is True
+    # Process earlier scheduled jobs too; another API test may have left one in the queue.
+    for _ in range(10):
+        if not await process_next_task():
+            break
     result = client.get(f"/v1/tasks/{task['id']}",headers=headers).json()
     assert result["status"] == "completed"
     assert result["result"]["pipeline"] == "worker-test"
