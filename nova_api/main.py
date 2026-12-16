@@ -32,6 +32,15 @@ app.include_router(vault_router, prefix="/v1", tags=["vault"])
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 app.mount("/web", StaticFiles(directory=WEB_DIR), name="web")
 
+@app.get("/service-worker.js", include_in_schema=False)
+def service_worker():
+    return FileResponse(WEB_DIR / "service-worker.js", media_type="application/javascript",
+                        headers={"Service-Worker-Allowed": "/"})
+
+@app.get("/manifest.webmanifest", include_in_schema=False)
+def manifest():
+    return FileResponse(WEB_DIR / "manifest.webmanifest", media_type="application/manifest+json")
+
 @app.get("/", include_in_schema=False)
 def dashboard():
     return FileResponse(WEB_DIR / "index.html")

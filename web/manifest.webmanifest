@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "NOVA EXECUTOR",
+  "short_name": "NOVA",
+  "description": "Human-controlled AI task workspace",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#090711",
+  "theme_color": "#090711",
+  "icons": [
+    {"src": "/web/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable"}
+  ]
+}

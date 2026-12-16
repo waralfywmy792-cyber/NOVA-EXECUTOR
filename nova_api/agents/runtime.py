@@ -18,34 +18,18 @@ SPECIALIST_PROMPTS = {
 async def run_agent_pipeline(instruction: str, api_key: str | None = None) -> dict:
     task_plan = plan(instruction)
     brain = await generate_reply(
-        [{"role":"user","content":f"Understand this request and produce a concise execution-free plan:
-{instruction}"}],
+        [{"role":"user","content":"Understand this request and produce a concise execution-free plan:\n" + instruction}],
         api_key=api_key,
         system_prompt="You are NOVA BRAIN, the coordinator. Break the request into goals, constraints, and acceptance criteria. Never execute tools or external actions."
     )
     chosen = next((agent["key"] for agent in task_plan["agents"] if agent["key"] not in {"brain","shadow"}), "analyst")
     specialist = await generate_reply(
-        [{"role":"user","content":f"User request:
-{instruction}
-
-NOVA BRAIN plan:
-{brain}
-
-Produce the specialist analysis."}],
+        [{"role":"user","content":"User request:\n" + instruction + "\n\nNOVA BRAIN plan:\n" + brain + "\n\nProduce the specialist analysis."}],
         api_key=api_key,
         system_prompt=SPECIALIST_PROMPTS.get(chosen, SPECIALIST_PROMPTS["analyst"])
     )
     review = await generate_reply(
-        [{"role":"user","content":f"Original request:
-{instruction}
-
-Plan:
-{brain}
-
-Specialist result:
-{specialist}
-
-Review for omissions, unsafe assumptions, and unsupported claims."}],
+        [{"role":"user","content":"Original request:\n" + instruction + "\n\nPlan:\n" + brain + "\n\nSpecialist result:\n" + specialist + "\n\nReview for omissions, unsafe assumptions, and unsupported claims."}],
         api_key=api_key,
         system_prompt="You are NOVA SHADOW, an independent reviewer. Flag risks and uncertainty. Never approve an external action or claim one was executed."
     )
