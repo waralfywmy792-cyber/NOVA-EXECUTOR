@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     vault_encryption_key: str | None = None
     worker_poll_seconds: float = Field(default=3.0, gt=0, le=60)
     worker_stale_minutes: int = Field(default=20, ge=2, le=1440)
+    worker_max_attempts: int = Field(default=3, ge=1, le=8)
+    worker_retry_base_seconds: float = Field(default=2.0, ge=0.1, le=120)
     log_level: str = "INFO"
     model_config = SettingsConfigDict(env_prefix="NOVA_", env_file=".env", extra="ignore")
 

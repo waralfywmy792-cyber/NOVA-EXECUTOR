@@ -23,12 +23,17 @@ def _task_response(task: Task) -> TaskResponse:
         "running":"NOVA agents are analyzing this task.",
         "completed":"Analysis completed. No external action was executed.",
         "failed":"The analysis run failed. Review the error and try again.",
+        "cancelled":"Task cancelled. No further worker result will be stored.",
     }
+    runtime = (task.plan or {}).get("_runtime", {})
     return TaskResponse(
         id=UUID(str(task.id)), instruction=task.instruction,
         status=TaskStatus(task.status), message=messages.get(task.status,"Task status updated."),
         created_at=task.created_at, risk=task.risk_level,
-        requires_human_approval=task.requires_approval, result=task.result,
+        requires_human_approval=task.requires_approval,
+        progress=int(runtime.get("progress", 0)),
+        attempt=int(runtime.get("attempt", 0)),
+        result=task.result,
     )
 
 @router.post("/tasks", response_model=TaskResponse, status_code=status.HTTP_202_ACCEPTED)
@@ -95,6 +100,25 @@ def run_task(task_id: UUID, user: User = Depends(current_user), db: Session = De
         db.rollback()
         raise HTTPException(status_code=409, detail="This task has already been scheduled or changed state.")
     db.add(AuditEvent(user_id=user.id, task_id=task.id, event_type="task.analysis.scheduled", details={}))
+    db.commit()
+    db.refresh(task)
+    return _task_response(task)
+
+@router.post("/tasks/{task_id}/cancel", response_model=TaskResponse)
+def cancel_task(task_id: UUID, user: User = Depends(current_user), db: Session = Depends(get_db)) -> TaskResponse:
+    task = db.scalar(select(Task).where(Task.id == str(task_id), Task.user_id == user.id))
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    cancellable = ("queued", "awaiting_approval", "scheduled", "running")
+    transition = db.execute(
+        update(Task).where(Task.id == str(task_id), Task.user_id == user.id, Task.status.in_(cancellable))
+        .values(status="cancelled", started_at=None)
+    )
+    if transition.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This task is already finished or cancelled.")
+    db.add(AuditEvent(user_id=user.id, task_id=task.id, event_type="task.cancelled",
+                      details={"previous_status":task.status}))
     db.commit()
     db.refresh(task)
     return _task_response(task)

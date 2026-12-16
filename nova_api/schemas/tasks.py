@@ -11,6 +11,7 @@ class TaskStatus(StrEnum):
     COMPLETED = "completed"
     FAILED = "failed"
     REJECTED = "rejected"
+    CANCELLED = "cancelled"
 
 class TaskCreate(BaseModel):
     instruction: str = Field(min_length=1, max_length=4000)
@@ -23,4 +24,6 @@ class TaskResponse(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     risk: str = "low"
     requires_human_approval: bool = False
+    progress: int = Field(default=0, ge=0, le=100)
+    attempt: int = Field(default=0, ge=0)
     result: dict | None = None
