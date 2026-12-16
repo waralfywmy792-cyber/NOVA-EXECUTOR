@@ -43,7 +43,7 @@ python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().
 
 1. اعمل حساب على railway.app واربطه بحساب GitHub بتاعك.
 2. New Project ← Deploy from GitHub repo ← اختر `VAX`
-   وفرع `vax-foundation`. هيتبني من `Dockerfile` لوحده
+   وفرع `main`. هيتبني من `Dockerfile` لوحده
    (إعداداته في `railway.json`، وفحص الصحة على `/ready`).
 3. في نفس المشروع: New ← Database ← PostgreSQL.
 4. افتح خدمة api ← Variables وحط المتغيرات اللي فوق.
@@ -68,7 +68,7 @@ python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().
 ## الطريقة الثالثة: سيرفر خاص VPS بـ Docker
 
 ```bash
-git clone <رابط المشروع> && cd VAX && git checkout vax-foundation
+git clone <رابط المشروع> && cd VAX && git checkout main
 cp .env.example .env   # املأ القيم الحقيقية هنا بس، الملف ده مبيترفعش
 docker compose -f deploy/docker-compose.yml up -d --build
 ```
