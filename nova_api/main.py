@@ -24,6 +24,13 @@ from nova_api.routes.notifications import router as notifications_router
 from nova_api.routes.preferences import router as preferences_router
 from nova_api.routes.metrics import router as metrics_router
 from nova_api.routes.data_portability import router as data_router
+from nova_api.routes.stealth import router as stealth_router
+from nova_api.routes.radar import router as radar_router
+from nova_api.routes.quickreply import router as quickreply_router
+from nova_api.routes.crypto import router as crypto_router
+from nova_api.routes.vorx import router as vorx_router
+from nova_api.routes.trial import router as trial_router
+from nova_api.routes.codeview import router as codeview_router
 from nova_api.services.metrics import record_request
 
 @asynccontextmanager
@@ -48,6 +55,13 @@ OPENAPI_TAGS = [
     {"name": "preferences", "description": "Per-user settings."},
     {"name": "metrics", "description": "Runtime and workspace metrics."},
     {"name": "data", "description": "Export and import of the owner's data."},
+    {"name": "stealth", "description": "Privacy redaction of secrets and personal data."},
+    {"name": "radar", "description": "Health monitoring, thresholds and alerts."},
+    {"name": "quickreply", "description": "Instant stored replies and templates."},
+    {"name": "crypto", "description": "Per-user encryption keys, envelopes and rotation."},
+    {"name": "vorx", "description": "VORX core: system registry, routing, composite pipelines."},
+    {"name": "trial", "description": "10-minute trial countdown, automatic lock, activation."},
+    {"name": "codeview", "description": "Read-only code viewing: allowlist, redacted, no writes."},
 ]
 
 app = FastAPI(title=settings.app_name, version="0.6.0",
@@ -103,6 +117,13 @@ app.include_router(notifications_router, prefix="/v1", tags=["notifications"])
 app.include_router(preferences_router, prefix="/v1", tags=["preferences"])
 app.include_router(metrics_router, prefix="/v1", tags=["metrics"])
 app.include_router(data_router, prefix="/v1", tags=["data"])
+app.include_router(stealth_router, prefix="/v1", tags=["stealth"])
+app.include_router(radar_router, prefix="/v1", tags=["radar"])
+app.include_router(quickreply_router, prefix="/v1", tags=["quickreply"])
+app.include_router(crypto_router, prefix="/v1", tags=["crypto"])
+app.include_router(vorx_router, prefix="/v1", tags=["vorx"])
+app.include_router(trial_router, prefix="/v1", tags=["trial"])
+app.include_router(codeview_router, prefix="/v1", tags=["codeview"])
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 app.mount("/web", StaticFiles(directory=WEB_DIR), name="web")

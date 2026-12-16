@@ -1,13 +1,10 @@
 """Authenticated chat with user-scoped persistent conversation memory.
 
-Compatibility: ``POST /chat`` still takes ``{messages, conversation_id?}``
-and returns ``{reply, model, conversation_id}`` (plus additive ``title``
-and ``context``); provider failures still map to 503 (not configured) /
-502 (provider error), now with ``X-NOVA-Error-Category`` /
-``X-NOVA-Error-Retryable`` / ``Retry-After`` headers.  Stored history
-remains the source of truth when ``conversation_id`` is given: client
-messages other than the last user turn are ignored, so assistant turns
-cannot be forged into a stored conversation.
+Compatibility: ``POST /chat`` takes ``{messages, conversation_id?}``
+and returns ``{reply, model, conversation_id}``; stored history is the
+source of truth, so assistant turns cannot be forged into a conversation.
+Natural-language turns may be handled locally (quick reply, VORX
+inspection, fictional lab scan, secret refusal) before any AI provider.
 """
 import math
 from datetime import datetime, timedelta, timezone
@@ -41,7 +38,7 @@ from nova_api.schemas.chat import (
     TitleSuggestionRequest,
     TitleSuggestionResponse,
 )
-from nova_api.services import preferences as preference_service
+from nova_api.services import chat_agent, preferences as preference_service
 from nova_api.services.dependencies import current_user
 from nova_api.services.llm import (
     AIProviderError,
@@ -58,8 +55,7 @@ from nova_api.services.vault import decrypt_secret
 
 router = APIRouter()
 
-# Stored turns examined when assembling context (older ones are folded
-# into the local summary; the scan itself stays bounded).
+# Stored turns examined when assembling context.
 STORED_CONTEXT_SCAN = 200
 MEMORY_CONTEXT_MAX_CHARS = 6000
 PREVIEW_CHARS = 140
@@ -205,8 +201,7 @@ def chat_provider(user: User = Depends(current_user),
 async def chat(payload: ChatRequest, user: User = Depends(current_user),
                db: Session = Depends(get_db)) -> ChatResponse:
     latest = payload.messages[-1]
-    # Saved preferences supply defaults only for fields the client did
-    # not send explicitly; an explicit value always wins.
+    # Saved preferences supply defaults; explicit values win.
     saved = preference_service.get_preferences(db, user)
     if "context_messages" not in payload.model_fields_set:
         payload.context_messages = int(saved.get(
@@ -226,8 +221,7 @@ async def chat(payload: ChatRequest, user: User = Depends(current_user),
         stored_count = len(stored)
         history = [{"role": m.role, "content": m.content} for m in stored]
         history.append({"role": "user", "content": latest.content})
-        # context_messages counts stored turns kept verbatim; the new
-        # user turn always rides along (historical 19 + 1 behaviour).
+        # The new user turn always rides along.
         max_messages = payload.context_messages + 1
     elif payload.use_client_history:
         history = [{"role": m.role, "content": m.content}
@@ -258,13 +252,18 @@ async def chat(payload: ChatRequest, user: User = Depends(current_user),
         limit=payload.memory_limit)
     system_prompt = (_SYSTEM_BASE + "\n\n" + memory_context) \
         if memory_context else None
-    try:
-        reply = await generate_reply(context["messages"], api_key=user_key,
-                                     system_prompt=system_prompt)
-    except AIProviderNotConfigured as exc:
-        raise _provider_error(exc, 503) from exc
-    except AIProviderError as exc:
-        raise _provider_error(exc, 502) from exc
+    local = chat_agent.handle_local_turn(db, user, latest.content)
+    if local is not None:
+        reply = local["reply"]
+    else:
+        try:
+            reply = await generate_reply(
+                context["messages"], api_key=user_key,
+                system_prompt=system_prompt)
+        except AIProviderNotConfigured as exc:
+            raise _provider_error(exc, 503) from exc
+        except AIProviderError as exc:
+            raise _provider_error(exc, 502) from exc
 
     now = datetime.now(timezone.utc)
     created = conversation is None

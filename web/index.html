@@ -498,4 +498,257 @@
 <footer>NOVA EXECUTOR <span>SECURE BY DESIGN · HUMAN CONTROL</span>
   <button class="text-button" id="shortcut-help-open" type="button">Keyboard shortcuts (?)</button>
 </footer>
-<div class="toast" id="toast" role="status" aria-live="polite" hidden></div></section></main><script src="/web/app.js"></script><script src="/web/service-worker.js"></script><script>if("serviceWorker" in navigator){navigator.serviceWorker.register("/service-worker.js").catch(()=>{});}</script></body></html>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div></section></main><script src="/web/app.js"></script><script src="/web/service-worker.js"></script><script>if("serviceWorker" in navigator){navigator.serviceWorker.register("/service-worker.js").catch(()=>{});}</script>
+<section id="stealth-section" class="card">
+  <h2>STEALTH · نظام التخفي</h2>
+  <p>الصق أي نص، وهنخفي الأسرار والبيانات الحساسة قبل العرض أو الحفظ.</p>
+  <textarea id="stealth-input" rows="4" placeholder="مثال وهمي: بريدي test@example.com وكلمة السر: demo1234"></textarea>
+  <button id="stealth-run" type="button">اخفي البيانات الحساسة</button>
+  <pre id="stealth-output" aria-live="polite"></pre>
+</section>
+<script>
+document.getElementById('stealth-run').addEventListener('click', async () => {
+  const out = document.getElementById('stealth-output');
+  const token = sessionStorage.getItem('nova_access_token') || '';
+  try {
+    const res = await fetch('/v1/stealth/redact', {method:'POST',
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+      body: JSON.stringify({text: document.getElementById('stealth-input').value})});
+    const data = await res.json();
+    out.textContent = res.ok ? data.summary_ar + '\n' + data.text
+                             : 'سجل دخولك الأول عشان تستخدم نظام التخفي.';
+  } catch (e) { out.textContent = 'حصلت مشكلة في الاتصال.'; }
+});
+</script>
+</body></html>
+
+<section id="radar-section" class="card">
+  <h2>RADAR · نظام الرادار</h2>
+  <p>رصد حالة الخادم وقاعدة البيانات والمهام والوكلاء والطابور، وتنبيهات بحدودك.</p>
+  <button id="radar-scan" type="button">امسح بالرادار دلوقتي</button>
+  <pre id="radar-output" aria-live="polite"></pre>
+</section>
+<script>
+document.getElementById('radar-scan').addEventListener('click', async () => {
+  const out = document.getElementById('radar-output');
+  const token = sessionStorage.getItem('nova_access_token') || '';
+  try {
+    const res = await fetch('/v1/radar/scan', {method:'POST',
+      headers:{'Authorization':'Bearer '+token}});
+    const data = await res.json();
+    if (!res.ok) { out.textContent = 'سجل دخولك الأول عشان تستخدم الرادار.'; return; }
+    const s = data.snapshot;
+    out.textContent = data.health.summary_ar + ' (درجة الصحة ' + data.health.score + '/100)\n'
+      + 'قاعدة البيانات: ' + s.database.status + ' · الطابور: ' + s.queue.queued
+      + ' · شغال: ' + s.queue.running + ' · موافقات منتظرة: ' + s.approvals.pending + '\n'
+      + (data.alerts.length ? data.alerts.map(a => 'تنبيه: ' + a.message_ar).join('\n')
+                            : 'مفيش تنبيهات.');
+  } catch (e) { out.textContent = 'حصلت مشكلة في الاتصال.'; }
+});
+</script>
+
+<section id="quickreply-section" class="card">
+  <h2>QUICK REPLY · نظام الرد السريع</h2>
+  <p>اكتب طلب قصير متكرر، وهنرد فوراً من القوالب المخزنة ونقيس زمن الرد.</p>
+  <input id="quickreply-input" type="text" maxlength="2000" placeholder="مثال وهمي: السلام عليكم">
+  <button id="quickreply-run" type="button">رد بسرعة</button>
+  <pre id="quickreply-output" aria-live="polite"></pre>
+</section>
+<script>
+document.getElementById('quickreply-run').addEventListener('click', async () => {
+  const out = document.getElementById('quickreply-output');
+  const token = sessionStorage.getItem('nova_access_token') || '';
+  const started = performance.now();
+  try {
+    const res = await fetch('/v1/quickreply/reply', {method:'POST',
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+      body: JSON.stringify({text: document.getElementById('quickreply-input').value})});
+    const data = await res.json();
+    if (!res.ok) { out.textContent = 'سجل دخولك الأول عشان تستخدم الرد السريع.'; return; }
+    const ms = Math.round(performance.now() - started);
+    out.textContent = data.needs_ai
+      ? 'النية: ' + data.intent + ' — الطلب ده محتاج الذكاء الاصطناعي (' + ms + 'ms)'
+      : data.reply + '\nالنية: ' + data.intent + ' · المصدر: ' + data.source
+        + (data.cached ? ' · من الكاش' : '') + ' · زمن الرد: ' + ms + 'ms';
+  } catch (e) { out.textContent = 'حصلت مشكلة في الاتصال.'; }
+});
+</script>
+
+<section id="crypto-section" class="card">
+  <h2>ENCRYPTION · نظام التشفير</h2>
+  <p>شفر نص بمفتاحك الخاص، وفك تشفيره، ودوّر المفتاح. جرّب ببيانات وهمية بس.</p>
+  <textarea id="crypto-input" rows="3" placeholder="مثال وهمي: رسالة تجربة سرية"></textarea>
+  <button id="crypto-key" type="button">اعمل مفتاحي</button>
+  <button id="crypto-encrypt" type="button">شفر</button>
+  <button id="crypto-decrypt" type="button">فك التشفير</button>
+  <pre id="crypto-output" aria-live="polite"></pre>
+</section>
+<script>
+let novaEnvelope = null;
+async function novaCrypto(path, body) {
+  const token = sessionStorage.getItem('nova_access_token') || '';
+  const res = await fetch(path, {method:'POST',
+    headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+    body: JSON.stringify(body || {})});
+  return [res.ok, await res.json()];
+}
+document.getElementById('crypto-key').addEventListener('click', async () => {
+  const out = document.getElementById('crypto-output');
+  const [ok, data] = await novaCrypto('/v1/crypto/keys', {label:'default'});
+  out.textContent = ok ? 'اتعمل مفتاحك، نسخة ' + data.version
+    : (data.detail || 'سجل دخولك الأول عشان تستخدم التشفير.');
+});
+document.getElementById('crypto-encrypt').addEventListener('click', async () => {
+  const out = document.getElementById('crypto-output');
+  const [ok, data] = await novaCrypto('/v1/crypto/encrypt',
+    {text: document.getElementById('crypto-input').value});
+  if (!ok) { out.textContent = data.detail || 'حصلت مشكلة.'; return; }
+  novaEnvelope = data;
+  out.textContent = data.summary_ar + '\nبصمة النص المشفر: '
+    + data.ciphertext_fingerprint.slice(0, 16) + '…';
+});
+document.getElementById('crypto-decrypt').addEventListener('click', async () => {
+  const out = document.getElementById('crypto-output');
+  if (!novaEnvelope) { out.textContent = 'شفر نص الأول.'; return; }
+  const [ok, data] = await novaCrypto('/v1/crypto/decrypt',
+    {envelope: novaEnvelope});
+  out.textContent = ok ? data.summary_ar + '\n' + data.text
+                       : (data.detail || 'حصلت مشكلة.');
+});
+</script>
+
+<section id="vorx-section" class="card">
+  <h2>VORX · النظام الرئيسي</h2>
+  <p>VORX بيربط الأنظمة: اكتب أمر مركب زي «نقي وشفر وامسح بالرادار» وهيتنفذ بالترتيب الآمن. جرّب ببيانات وهمية بس.</p>
+  <input id="vorx-command" type="text" placeholder="مثال: نقي النص وشفره وامسح بالرادار">
+  <textarea id="vorx-text" rows="3" placeholder="مثال وهمي: كلمة السر: تجربة1234 وبريدي demo@example.com"></textarea>
+  <button id="vorx-board" type="button">لوحة الأنظمة</button>
+  <button id="vorx-run" type="button">نفذ عبر VORX</button>
+  <pre id="vorx-output" aria-live="polite"></pre>
+</section>
+<script>
+async function novaVorx(path, body) {
+  const token = sessionStorage.getItem('nova_access_token') || '';
+  const res = await fetch(path, {method: body ? 'POST' : 'GET',
+    headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+    body: body ? JSON.stringify(body) : undefined});
+  return [res.ok, await res.json()];
+}
+document.getElementById('vorx-board').addEventListener('click', async () => {
+  const out = document.getElementById('vorx-output');
+  const [ok, data] = await novaVorx('/v1/vorx/systems');
+  out.textContent = ok
+    ? data.summary_ar + '\n' + data.systems.map(s =>
+        s.name_ar + ' · ' + s.language + ' · ' + s.status).join('\n')
+    : (data.detail || 'سجل دخولك الأول عشان تستخدم VORX.');
+});
+document.getElementById('vorx-run').addEventListener('click', async () => {
+  const out = document.getElementById('vorx-output');
+  const [ok, data] = await novaVorx('/v1/vorx/run', {
+    command: document.getElementById('vorx-command').value,
+    text: document.getElementById('vorx-text').value});
+  out.textContent = ok
+    ? data.summary_ar + '\n' + (data.results || []).map(r =>
+        r.step + ': ' + r.summary_ar).join('\n')
+    : (data.detail || 'حصلت مشكلة.');
+});
+</script>
+
+<section id="trial-section" class="card">
+  <h2>TRIAL · نظام التجربة</h2>
+  <p>تجربة 10 دقايق وبعد كده تقفل لوحدها. العد التنازلي شغال هنا، والتفعيل برمز أو ببريد مؤكد.</p>
+  <p id="trial-countdown" aria-live="polite">--:--</p>
+  <button id="trial-start" type="button">ابدأ التجربة</button>
+  <button id="trial-status" type="button">حالة التجربة</button>
+  <input id="trial-code" type="text" placeholder="رمز التفعيل">
+  <button id="trial-activate" type="button">فعّل بالرمز</button>
+  <pre id="trial-output" aria-live="polite"></pre>
+</section>
+<script>
+let novaTrialTimer = null;
+async function novaTrial(path, body) {
+  const token = sessionStorage.getItem('nova_access_token') || '';
+  const res = await fetch(path, {method: body ? 'POST' : 'GET',
+    headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+    body: body ? JSON.stringify(body) : undefined});
+  return [res.ok, await res.json()];
+}
+function novaTrialShow(data) {
+  const out = document.getElementById('trial-output');
+  const clock = document.getElementById('trial-countdown');
+  clock.textContent = data.countdown || '--:--';
+  out.textContent = data.summary_ar || data.detail || '';
+  clearInterval(novaTrialTimer);
+  if (data.is_active && data.remaining_seconds > 0) {
+    let left = data.remaining_seconds;
+    novaTrialTimer = setInterval(() => {
+      left = Math.max(0, left - 1);
+      const m = String(Math.floor(left / 60)).padStart(2, '0');
+      const s = String(left % 60).padStart(2, '0');
+      clock.textContent = m + ':' + s;
+      if (left === 0) {
+        clearInterval(novaTrialTimer);
+        novaTrial('/v1/trial/status').then(([, fresh]) => novaTrialShow(fresh));
+      }
+    }, 1000);
+  }
+}
+document.getElementById('trial-start').addEventListener('click', async () => {
+  const [, data] = await novaTrial('/v1/trial/start', {});
+  novaTrialShow(data);
+});
+document.getElementById('trial-status').addEventListener('click', async () => {
+  const [, data] = await novaTrial('/v1/trial/status');
+  novaTrialShow(data);
+});
+document.getElementById('trial-activate').addEventListener('click', async () => {
+  const [, data] = await novaTrial('/v1/trial/activate',
+    {code: document.getElementById('trial-code').value});
+  novaTrialShow(data);
+});
+</script>
+
+<section id="codeview-section" class="card">
+  <h2>CODE VIEW · نظام عرض الكود</h2>
+  <p>شوف بس متلمسش: عرض وبحث للقراءة فقط، والأسرار بتتخفى قبل العرض.</p>
+  <input id="codeview-path" type="text" value="nova_api/services/codeview.py" aria-label="مسار الملف">
+  <button id="codeview-view" type="button">اعرض الملف</button>
+  <input id="codeview-query" type="text" placeholder="ابحث في الكود" aria-label="بحث في الكود">
+  <button id="codeview-search" type="button">ابحث</button>
+  <button id="codeview-list" type="button">قائمة الملفات</button>
+  <pre id="codeview-output" aria-live="polite"></pre>
+</section>
+<script>
+async function novaCodeView(path) {
+  const token = sessionStorage.getItem('nova_access_token') || '';
+  const res = await fetch(path, {headers: {'Authorization': 'Bearer ' + token}});
+  return [res.ok, await res.json()];
+}
+document.getElementById('codeview-view').addEventListener('click', async () => {
+  const out = document.getElementById('codeview-output');
+  const path = document.getElementById('codeview-path').value;
+  const [ok, data] = await novaCodeView(
+    '/v1/codeview/file?path=' + encodeURIComponent(path));
+  out.textContent = ok
+    ? data.summary_ar + '\n' + data.lines.map(
+        l => l.number + '  ' + l.text).join('\n')
+    : (data.detail || 'اترفض العرض.');
+});
+document.getElementById('codeview-search').addEventListener('click', async () => {
+  const out = document.getElementById('codeview-output');
+  const q = document.getElementById('codeview-query').value;
+  const [ok, data] = await novaCodeView(
+    '/v1/codeview/search?q=' + encodeURIComponent(q));
+  out.textContent = ok
+    ? data.summary_ar + '\n' + data.hits.map(
+        h => h.path + ':' + h.line + '  ' + h.text).join('\n')
+    : (data.detail || 'اترفض البحث.');
+});
+document.getElementById('codeview-list').addEventListener('click', async () => {
+  const out = document.getElementById('codeview-output');
+  const [ok, data] = await novaCodeView('/v1/codeview/files');
+  out.textContent = ok
+    ? data.summary_ar + '\n' + data.files.map(f => f.path).join('\n')
+    : (data.detail || 'اترفضت القائمة.');
+});
+</script>

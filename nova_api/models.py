@@ -193,6 +193,135 @@ class UserPreference(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
+class StealthPolicy(Base):
+    """Per-user privacy policy for the Stealth redaction system.
+
+    Stores only the policy document (categories, mask style, custom
+    terms the owner chose to hide).  Redacted values themselves are
+    never stored anywhere.
+    """
+    __tablename__ = "nova_stealth_policies"
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("nova_users.id", ondelete="CASCADE"), primary_key=True)
+    policy: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class RadarThreshold(Base):
+    """Per-user alert thresholds for the Radar monitoring system."""
+    __tablename__ = "nova_radar_thresholds"
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("nova_users.id", ondelete="CASCADE"), primary_key=True)
+    thresholds: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class RadarEvent(Base):
+    """One recorded radar alert: counts and states only, never content."""
+    __tablename__ = "nova_radar_events"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("nova_users.id", ondelete="CASCADE"), index=True)
+    code: Mapped[str] = mapped_column(String(60))
+    severity: Mapped[str] = mapped_column(String(16), default="warning", nullable=False, server_default="warning")
+    message: Mapped[str] = mapped_column(Text, default="")
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+class QuickReplyTemplate(Base):
+    """One owner-authored instant reply template (Quick Reply system).
+
+    Only the template itself and its hit count are stored; the request
+    text that matched it is never persisted.
+    """
+    __tablename__ = "nova_quick_reply_templates"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("nova_users.id", ondelete="CASCADE"), index=True)
+    slug: Mapped[str] = mapped_column(String(60))
+    intent: Mapped[str] = mapped_column(String(60), index=True)
+    language: Mapped[str] = mapped_column(String(2), default="ar", nullable=False, server_default="ar")
+    title: Mapped[str] = mapped_column(String(160))
+    body: Mapped[str] = mapped_column(Text)
+    keywords: Mapped[list] = mapped_column(JSON, default=list)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False, server_default="true")
+    hits: Mapped[int] = mapped_column(default=0, nullable=False, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (UniqueConstraint("user_id", "slug", name="uq_nova_quick_reply_user_slug"),)
+
+class EncryptionKey(Base):
+    """One versioned per-user data-encryption key (Encryption system).
+
+    ``wrapped_key`` is the DEK encrypted under the NOVA VAULT master
+    key; the raw DEK is never stored or returned.  Retired versions
+    decrypt only; revoked versions do neither.
+    """
+    __tablename__ = "nova_encryption_keys"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("nova_users.id", ondelete="CASCADE"), index=True)
+    label: Mapped[str] = mapped_column(String(80), default="default")
+    version: Mapped[int] = mapped_column(default=1, nullable=False, server_default="1")
+    wrapped_key: Mapped[str] = mapped_column(Text)
+    fingerprint: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False, server_default="active", index=True)
+    uses: Mapped[int] = mapped_column(default=0, nullable=False, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (UniqueConstraint("user_id", "label", "version", name="uq_nova_encryption_key_version"),)
+
+
+class VorxRequest(Base):
+    """One tracked VORX pipeline request (VORX core system).
+
+    The raw command/text is never stored, only its fingerprint, the
+    step list, per-step summaries and the final status.
+    """
+    __tablename__ = "nova_vorx_requests"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("nova_users.id", ondelete="CASCADE"), index=True)
+    command_fingerprint: Mapped[str] = mapped_column(String(64), default="")
+    systems: Mapped[list] = mapped_column(JSON, default=list)
+    steps: Mapped[list] = mapped_column(JSON, default=list)
+    step_results: Mapped[list] = mapped_column(JSON, default=list)
+    risk: Mapped[str] = mapped_column(String(16), default="low", nullable=False, server_default="low")
+    status: Mapped[str] = mapped_column(String(24), default="running", nullable=False, server_default="running", index=True)
+    approval_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), nullable=True)
+    summary_ar: Mapped[str] = mapped_column(Text, default="")
+    duration_ms: Mapped[float] = mapped_column(default=0, nullable=False, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+class TrialSession(Base):
+    """One 10-minute trial countdown; locks automatically at zero."""
+    __tablename__ = "nova_trial_sessions"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("nova_users.id", ondelete="CASCADE"), index=True)
+    status: Mapped[str] = mapped_column(String(16), default="active", nullable=False, server_default="active", index=True)
+    duration_seconds: Mapped[int] = mapped_column(default=600, nullable=False, server_default="600")
+    actions_limit: Mapped[int] = mapped_column(default=50, nullable=False, server_default="50")
+    actions_used: Mapped[int] = mapped_column(default=0, nullable=False, server_default="0")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    activation_method: Mapped[str] = mapped_column(String(24), default="", nullable=False, server_default="")
+    notified_warn_120: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, server_default="false")
+    notified_warn_30: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, server_default="false")
+    notified_locked: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, server_default="false")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class TrialActivation(Base):
+    """One-time activation code, stored hashed only."""
+    __tablename__ = "nova_trial_activations"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("nova_users.id", ondelete="CASCADE"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="issued", nullable=False, server_default="issued")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 def model_inventory() -> list[dict]:
     """Table and column inventory for diagnostics, without any row data."""
     inventory = []
