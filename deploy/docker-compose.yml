@@ -1,21 +1,21 @@
-# NOVA EXECUTOR trial/production compose: api + worker + PostgreSQL.
+# VAX trial/production compose: api + worker + PostgreSQL.
 # Secrets come only from the environment / a local .env that is never
 # committed (gitignored). No secret values live in this file.
-x-nova-env: &nova-env
-  NOVA_ENVIRONMENT: production
-  NOVA_DATABASE_URL: ${NOVA_DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-nova}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-nova}}
-  NOVA_AUTH_SECRET: ${NOVA_AUTH_SECRET:?set NOVA_AUTH_SECRET in .env}
-  NOVA_VAULT_ENCRYPTION_KEY: ${NOVA_VAULT_ENCRYPTION_KEY:-}
-  NOVA_VORX_SECRET_KEY: ${NOVA_VORX_SECRET_KEY:-}
-  NOVA_AI_PROVIDER: ${NOVA_AI_PROVIDER:-none}
-  NOVA_AI_API_KEY: ${NOVA_AI_API_KEY:-}
-  NOVA_AI_BASE_URL: ${NOVA_AI_BASE_URL:-https://api.openai.com/v1}
-  NOVA_AI_MODEL: ${NOVA_AI_MODEL:-gpt-4o-mini}
-  NOVA_INTEGRATION_ALLOWED_HOSTS: ${NOVA_INTEGRATION_ALLOWED_HOSTS:-}
-  NOVA_EMAIL_PROVIDER: ${NOVA_EMAIL_PROVIDER:-none}
-  NOVA_EMAIL_API_KEY: ${NOVA_EMAIL_API_KEY:-}
-  NOVA_EMAIL_FROM: ${NOVA_EMAIL_FROM:-}
-  NOVA_APP_BASE_URL: ${NOVA_APP_BASE_URL:-http://localhost:8000}
+x-vax-env: &vax-env
+  VAX_ENVIRONMENT: production
+  VAX_DATABASE_URL: ${VAX_DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-vax}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-vax}}
+  VAX_AUTH_SECRET: ${VAX_AUTH_SECRET:?set VAX_AUTH_SECRET in .env}
+  VAX_VAULT_ENCRYPTION_KEY: ${VAX_VAULT_ENCRYPTION_KEY:-}
+  VAX_SECRET_KEY: ${VAX_SECRET_KEY:-}
+  VAX_AI_PROVIDER: ${VAX_AI_PROVIDER:-none}
+  VAX_AI_API_KEY: ${VAX_AI_API_KEY:-}
+  VAX_AI_BASE_URL: ${VAX_AI_BASE_URL:-https://api.openai.com/v1}
+  VAX_AI_MODEL: ${VAX_AI_MODEL:-gpt-4o-mini}
+  VAX_INTEGRATION_ALLOWED_HOSTS: ${VAX_INTEGRATION_ALLOWED_HOSTS:-}
+  VAX_EMAIL_PROVIDER: ${VAX_EMAIL_PROVIDER:-none}
+  VAX_EMAIL_API_KEY: ${VAX_EMAIL_API_KEY:-}
+  VAX_EMAIL_FROM: ${VAX_EMAIL_FROM:-}
+  VAX_APP_BASE_URL: ${VAX_APP_BASE_URL:-http://localhost:8000}
 
 services:
   api:
@@ -23,9 +23,9 @@ services:
       context: ..
       dockerfile: Dockerfile
     restart: unless-stopped
-    environment: *nova-env
+    environment: *vax-env
     ports:
-      - "${NOVA_BIND:-127.0.0.1}:${NOVA_PORT:-8000}:8000"
+      - "${VAX_BIND:-127.0.0.1}:${VAX_PORT:-8000}:8000"
     depends_on:
       db:
         condition: service_healthy
@@ -42,7 +42,7 @@ services:
       context: ..
       dockerfile: Dockerfile.worker
     restart: unless-stopped
-    environment: *nova-env
+    environment: *vax-env
     depends_on:
       db:
         condition: service_healthy
@@ -51,18 +51,18 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-nova}
-      POSTGRES_USER: ${POSTGRES_USER:-nova}
+      POSTGRES_DB: ${POSTGRES_DB:-vax}
+      POSTGRES_USER: ${POSTGRES_USER:-vax}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
     volumes:
-      - nova-db-data:/var/lib/postgresql/data
+      - vax-db-data:/var/lib/postgresql/data
     # No host port published: reachable only inside the compose network.
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nova} -d ${POSTGRES_DB:-nova}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vax} -d ${POSTGRES_DB:-vax}"]
       interval: 5s
       timeout: 3s
       retries: 12
       start_period: 10s
 
 volumes:
-  nova-db-data:
+  vax-db-data:

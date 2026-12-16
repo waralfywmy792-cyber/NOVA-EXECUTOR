@@ -1,3 +1,3 @@
-module nova-radar
+module vax-radar
 
 go 1.22

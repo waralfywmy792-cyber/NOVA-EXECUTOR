@@ -1,8 +1,8 @@
 -- Real-mode scan gate: a written permission record is required before
 -- any real-company scan. Training-lab scans do not use this table.
-CREATE TABLE IF NOT EXISTS nova_scan_authorizations (
+CREATE TABLE IF NOT EXISTS vax_scan_authorizations (
     id UUID PRIMARY KEY,
-    user_id UUID NOT NULL REFERENCES nova_users(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES vax_users(id) ON DELETE CASCADE,
     company_name VARCHAR(160) NOT NULL,
     target VARCHAR(320) NOT NULL,
     written_permission_reference VARCHAR(320) NOT NULL,
@@ -13,9 +13,9 @@ CREATE TABLE IF NOT EXISTS nova_scan_authorizations (
     revoked_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE INDEX IF NOT EXISTS ix_nova_scan_authorizations_user_id
-    ON nova_scan_authorizations (user_id);
-CREATE INDEX IF NOT EXISTS ix_nova_scan_authorizations_target
-    ON nova_scan_authorizations (target);
-CREATE INDEX IF NOT EXISTS ix_nova_scan_authorizations_status
-    ON nova_scan_authorizations (status);
+CREATE INDEX IF NOT EXISTS ix_vax_scan_authorizations_user_id
+    ON vax_scan_authorizations (user_id);
+CREATE INDEX IF NOT EXISTS ix_vax_scan_authorizations_target
+    ON vax_scan_authorizations (target);
+CREATE INDEX IF NOT EXISTS ix_vax_scan_authorizations_status
+    ON vax_scan_authorizations (status);

@@ -8,7 +8,7 @@
  */
 
 export const ALLOWED_DIRS = [
-  "nova_api", "web", "docs", "database", "systems", "tests",
+  "vax_api", "web", "docs", "database", "systems", "tests",
 ] as const;
 
 export const ALLOWED_ROOT_FILES = [

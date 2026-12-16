@@ -1,23 +1,23 @@
-/// NOVA EXECUTOR mobile app (Flutter).
+/// VAX mobile app (Flutter).
 ///
-/// Screens: server address + login/register, then tabs for VORX systems,
-/// radar status and quick reply.  All data comes from the NOVA API; the
+/// Screens: server address + login/register, then tabs for VAX systems,
+/// radar status and quick reply.  All data comes from the VAX API; the
 /// app bundles no secrets and stores no token on disk.
 library;
 
 import 'package:flutter/material.dart';
 
-import 'nova_client.dart';
+import 'vax_client.dart';
 
-void main() => runApp(const NovaApp());
+void main() => runApp(const VaxApp());
 
-class NovaApp extends StatelessWidget {
-  const NovaApp({super.key});
+class VaxApp extends StatelessWidget {
+  const VaxApp({super.key});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'NOVA EXECUTOR',
+      title: 'VAX',
       theme: ThemeData.dark(useMaterial3: true).copyWith(
         colorScheme: ColorScheme.fromSeed(
           seedColor: const Color(0xFF7C3AED),
@@ -48,7 +48,7 @@ class _LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
     try {
-      final client = NovaClient(parseServerUrl(_server.text));
+      final client = VaxClient(parseServerUrl(_server.text));
       if (register) {
         await client.register(_email.text.trim(), _password.text);
       } else {
@@ -68,7 +68,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('NOVA EXECUTOR')),
+      appBar: AppBar(title: const Text('VAX')),
       body: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -109,14 +109,14 @@ class _LoginScreenState extends State<LoginScreen> {
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.client});
-  final NovaClient client;
+  final VaxClient client;
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
-  String _vorxText = '…';
+  String _vaxText = '…';
   String _radarText = '…';
   final _quickInput = TextEditingController();
   String _quickText = '';
@@ -129,14 +129,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _load() async {
     try {
-      final systems = await widget.client.vorxSystems();
+      final systems = await widget.client.vaxSystems();
       final radar = await widget.client.radarStatus();
       setState(() {
-        _vorxText = systems.toString();
+        _vaxText = systems.toString();
         _radarText = radarSummaryAr(radar);
       });
     } catch (e) {
-      setState(() => _vorxText = 'خطأ: $e');
+      setState(() => _vaxText = 'خطأ: $e');
     }
   }
 
@@ -153,7 +153,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final pages = [
       SingleChildScrollView(
-          padding: const EdgeInsets.all(16), child: Text(_vorxText)),
+          padding: const EdgeInsets.all(16), child: Text(_vaxText)),
       Padding(
         padding: const EdgeInsets.all(16),
         child: Column(children: [
@@ -174,13 +174,13 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     ];
     return Scaffold(
-      appBar: AppBar(title: const Text('NOVA EXECUTOR')),
+      appBar: AppBar(title: const Text('VAX')),
       body: pages[_tab],
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.hub), label: 'VORX'),
+          NavigationDestination(icon: Icon(Icons.hub), label: 'VAX'),
           NavigationDestination(icon: Icon(Icons.radar), label: 'الرادار'),
           NavigationDestination(icon: Icon(Icons.bolt), label: 'رد سريع'),
         ],

@@ -1,9 +1,9 @@
-# NOVA EXECUTOR — Mobile (Dart/Flutter)
+# VAX — Mobile (Dart/Flutter)
 
-هيكل تطبيق موبايل حقيقي يتصل بواجهات NOVA API:
+هيكل تطبيق موبايل حقيقي يتصل بواجهات VAX API:
 
 - تسجيل حساب وتسجيل دخول (`/v1/auth/register`, `/v1/auth/login`)
-- حالة أنظمة VORX السبعة (`/v1/vorx/systems`, `/v1/vorx/stats`)
+- حالة أنظمة VAX السبعة (`/v1/vax/systems`, `/v1/vax/stats`)
 - حالة ومسح الرادار (`/v1/radar/status`, `/v1/radar/scan`)
 - الرد السريع (`/v1/quickreply/reply`)
 
@@ -19,12 +19,12 @@
 cd mobile
 flutter pub get
 flutter test
-flutter run --dart-define=NOVA_SERVER=https://your-server.example.com
+flutter run --dart-define=VAX_SERVER=https://your-server.example.com
 ```
 
 ## صراحة عن البناء هنا
 
 بيئة التطوير الحالية **مفيهاش Dart ولا Flutter**، فالتطبيق ده
 مكتوب وموثق باختباراته، لكنه **مش مبني ولا مختبر هنا**، ومفيش
-ادعاء غير كده. عميل الـ API نفسه (`lib/nova_client.dart`) Dart خالص
+ادعاء غير كده. عميل الـ API نفسه (`lib/vax_client.dart`) Dart خالص
 من غير اعتماد على Flutter عشان يتختبر لوحده أول ما الأدوات تتوفر.

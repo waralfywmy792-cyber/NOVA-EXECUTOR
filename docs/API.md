@@ -1,4 +1,4 @@
-# NOVA EXECUTOR API
+# VAX API
 
 Base path: `/v1`. Interactive docs: `/docs`. Health: `GET /health`,
 readiness: `GET /ready`. All `/v1` endpoints except register/login and
@@ -23,7 +23,7 @@ password-reset request need `Authorization: Bearer <token>`.
 - `POST /v1/tasks/{id}/cancel` — cancel queued/scheduled/running task
 - Worker order: highest priority first, then oldest; retries use
   exponential backoff stored in `available_at`; stale running tasks are
-  re-queued or failed after `NOVA_WORKER_MAX_ATTEMPTS`.
+  re-queued or failed after `VAX_WORKER_MAX_ATTEMPTS`.
 
 ## Approvals and audit
 - `GET /v1/approvals` — pending/decided approvals (they expire)
@@ -40,7 +40,7 @@ password-reset request need `Authorization: Bearer <token>`.
   URL (HTTPS, allowlisted host, SSRF checks), creates an approval, and
   returns 403 with `approval_id`. After approval, execute once via
   `POST /v1/approvals/{id}/execute` to get title, text and links.
-  Configure hosts with `NOVA_INTEGRATION_ALLOWED_HOSTS=example.com,*.example.org`.
+  Configure hosts with `VAX_INTEGRATION_ALLOWED_HOSTS=example.com,*.example.org`.
 
 ## Dispatch and vault
 - `POST /v1/dispatch`, `GET /v1/dispatch`, advance/fail step endpoints
@@ -70,11 +70,11 @@ password-reset request need `Authorization: Bearer <token>`.
 - Provider failures keep their historical status codes — 503 when no
   provider/key is configured (or the stored vault credential cannot be
   decrypted), 502 for provider errors — and add headers
-  `X-NOVA-Error-Category` (`auth`, `rate_limit`, `quota`, `timeout`,
+  `X-VAX-Error-Category` (`auth`, `rate_limit`, `quota`, `timeout`,
   `unavailable`, `model_not_found`, `request_too_large`,
   `bad_request`, `refusal`, `content_filter`, `empty_response`,
   `malformed_response`, `not_configured`, `credential`),
-  `X-NOVA-Error-Retryable: true|false`, and `Retry-After` when the
+  `X-VAX-Error-Retryable: true|false`, and `Retry-After` when the
   provider sent one. Provider response bodies are never echoed.
 - `GET /v1/chat/provider` — provider/model/endpoint host and whether a
   server or per-user key is configured; never returns key material.
@@ -140,10 +140,10 @@ password-reset request need `Authorization: Bearer <token>`.
 ## Run locally
 ```bash
 pip install -e ".[dev]"
-export NOVA_AUTH_SECRET=...        # long random secret
-export NOVA_VAULT_ENCRYPTION_KEY=... # Fernet key
-uvicorn nova_api.main:app --port 8000
-python -m nova_api.worker          # second process
+export VAX_AUTH_SECRET=...        # long random secret
+export VAX_VAULT_ENCRYPTION_KEY=... # Fernet key
+uvicorn vax_api.main:app --port 8000
+python -m vax_api.worker          # second process
 ```
 
 ## Notifications, preferences, metrics, data

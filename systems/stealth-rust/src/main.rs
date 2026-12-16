@@ -1,4 +1,4 @@
-//! NOVA Stealth core (Rust): the small, security-sensitive primitives.
+//! VAX Stealth core (Rust): the small, security-sensitive primitives.
 //!
 //! The Python service owns detection and policy.  This crate provides
 //! the pieces that benefit from a systems language: constant-time

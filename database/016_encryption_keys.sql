@@ -1,10 +1,10 @@
 -- Encryption system: versioned per-user data-encryption keys.
--- wrapped_key is the DEK encrypted under the NOVA VAULT master key;
+-- wrapped_key is the DEK encrypted under the VAX VAULT master key;
 -- the raw DEK is never stored. Retired versions decrypt only,
 -- revoked versions do neither.
-CREATE TABLE IF NOT EXISTS nova_encryption_keys (
+CREATE TABLE IF NOT EXISTS vax_encryption_keys (
     id UUID PRIMARY KEY,
-    user_id UUID NOT NULL REFERENCES nova_users(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES vax_users(id) ON DELETE CASCADE,
     label VARCHAR(80) NOT NULL DEFAULT 'default',
     version INTEGER NOT NULL DEFAULT 1,
     wrapped_key TEXT NOT NULL,
@@ -15,9 +15,9 @@ CREATE TABLE IF NOT EXISTS nova_encryption_keys (
     rotated_at TIMESTAMPTZ,
     revoked_at TIMESTAMPTZ,
     last_used_at TIMESTAMPTZ,
-    CONSTRAINT uq_nova_encryption_key_version
+    CONSTRAINT uq_vax_encryption_key_version
         UNIQUE (user_id, label, version)
 );
 
-CREATE INDEX IF NOT EXISTS ix_nova_encryption_keys_user_status
-    ON nova_encryption_keys (user_id, status);
+CREATE INDEX IF NOT EXISTS ix_vax_encryption_keys_user_status
+    ON vax_encryption_keys (user_id, status);

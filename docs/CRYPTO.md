@@ -1,13 +1,13 @@
 # نظام التشفير · Encryption System
 
-Per-user encryption inside NOVA EXECUTOR, linked to the Vault and
+Per-user encryption inside VAX, linked to the Vault and
 Stealth systems. Training-lab data only in every example and test.
 
 ## How it works
 
 - Each user owns versioned data-encryption keys (DEKs), generated
-  server-side and wrapped with the NOVA VAULT master key
-  (`NOVA_VAULT_ENCRYPTION_KEY`) before storage. The database never
+  server-side and wrapped with the VAX VAULT master key
+  (`VAX_VAULT_ENCRYPTION_KEY`) before storage. The database never
   holds a raw key and the API never returns one.
 - Encryption is AES-256-GCM (installed `cryptography` library) and
   produces a self-describing envelope: algorithm, key id/version,
@@ -37,7 +37,7 @@ Stealth systems. Training-lab data only in every example and test.
 | `POST /crypto/decrypt-file` | Decrypt a file envelope |
 | `POST /crypto/verify` | Fingerprint/auth check, no plaintext returned |
 
-Without `NOVA_VAULT_ENCRYPTION_KEY`, key creation answers 503
+Without `VAX_VAULT_ENCRYPTION_KEY`, key creation answers 503
 honestly instead of storing anything unwrapped.
 
 ## Rust core

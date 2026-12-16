@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 DEST="${1:-backups}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-TARGET="$DEST/nova-backup-$STAMP"
+TARGET="$DEST/vax-backup-$STAMP"
 
 if [ -e "$TARGET" ]; then
   echo "refusing to overwrite existing backup: $TARGET" >&2
@@ -15,11 +15,11 @@ if [ -e "$TARGET" ]; then
 fi
 mkdir -p "$TARGET"
 
-if [ -f nova.db ]; then
-  cp nova.db "$TARGET/nova.db"
-  echo "backed up nova.db"
+if [ -f vax.db ]; then
+  cp vax.db "$TARGET/vax.db"
+  echo "backed up vax.db"
 else
-  echo "no local nova.db found (skipped)"
+  echo "no local vax.db found (skipped)"
 fi
 
 cp -R docs database "$TARGET/"

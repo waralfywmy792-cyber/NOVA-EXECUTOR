@@ -1,4 +1,4 @@
-//! NOVA Encryption core (Rust): SHA-256 fingerprints and constant-time
+//! VAX Encryption core (Rust): SHA-256 fingerprints and constant-time
 //! comparison, dependency-free so it can be audited line by line.
 //!
 //! The Python core performs AES-256-GCM envelope encryption; this
@@ -112,7 +112,7 @@ fn main() {
     if args.len() == 3 && args[1] == "fingerprint" {
         println!("{}", fingerprint_hex(args[2].as_bytes()));
     } else {
-        eprintln!("usage: nova-crypto fingerprint <text>");
+        eprintln!("usage: vax-crypto fingerprint <text>");
         std::process::exit(2);
     }
 }

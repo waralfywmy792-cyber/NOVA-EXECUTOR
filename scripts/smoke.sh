@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke-check a deployed NOVA EXECUTOR. Usage:
+# Smoke-check a deployed VAX. Usage:
 #   scripts/smoke.sh https://your-app.example.com
 # Checks liveness, readiness (real DB probe) and the public API index.
 # Prints no secrets; /ready reports configuration as booleans only.

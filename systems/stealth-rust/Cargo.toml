@@ -1,8 +1,8 @@
 [package]
-name = "nova-stealth"
+name = "vax-stealth"
 version = "0.1.0"
 edition = "2021"
-description = "NOVA Stealth core: constant-time fingerprint comparison and masking"
+description = "VAX Stealth core: constant-time fingerprint comparison and masking"
 license = "MIT"
 
 [dependencies]

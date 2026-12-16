@@ -17,24 +17,24 @@ while IFS= read -r -d '' file; do
 done < <(find . -type f \
   -not -path './.git/*' -not -path '*/__pycache__/*' \
   -not -path './.pytest_cache/*' -not -path './.ruff_cache/*' \
-  -not -path './nova_executor.egg-info/*' \
-  -not -name '*.pyc' -not -name 'nova.db' -print0)
+  -not -path './vax.egg-info/*' \
+  -not -name '*.pyc' -not -name 'vax.db' -print0)
 [ "$fail" -eq 0 ] && echo "all files within 800 lines"
 
 echo "== counts =="
 files=$(find . -type f \
   -not -path './.git/*' -not -path '*/__pycache__/*' \
   -not -path './.pytest_cache/*' -not -path './.ruff_cache/*' \
-  -not -path './nova_executor.egg-info/*' \
-  -not -name '*.pyc' -not -name 'nova.db' | wc -l)
+  -not -path './vax.egg-info/*' \
+  -not -name '*.pyc' -not -name 'vax.db' | wc -l)
 echo "files: $files"
 
 echo "== python syntax =="
-"$PYTHON" -m compileall -q nova_api tests
+"$PYTHON" -m compileall -q vax_api tests
 
 echo "== tests (isolated database) =="
-TMPDB="$(mktemp -u /tmp/nova-check-XXXXXX.db)"
+TMPDB="$(mktemp -u /tmp/vax-check-XXXXXX.db)"
 trap 'rm -f "$TMPDB"' EXIT
-NOVA_DATABASE_URL="sqlite:///$TMPDB" "$PYTHON" -m pytest -q
+VAX_DATABASE_URL="sqlite:///$TMPDB" "$PYTHON" -m pytest -q
 
 echo "check.sh: OK"
