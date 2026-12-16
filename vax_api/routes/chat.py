@@ -256,6 +256,20 @@ async def chat(payload: ChatRequest, user: User = Depends(current_user),
     if local is not None:
         reply = local["reply"]
     else:
+        if len(latest.content) > settings.ai_max_input_chars:
+            raise HTTPException(status_code=413, detail="Message exceeds the per-request AI input limit.")
+        day_ago = datetime.now(timezone.utc) - timedelta(hours=24)
+        used_today = db.scalar(select(func.count(ChatMessage.id)).join(
+            Conversation, ChatMessage.conversation_id == Conversation.id).where(
+                Conversation.user_id == user.id, ChatMessage.role == "user",
+                ChatMessage.created_at >= day_ago)) or 0
+        if used_today >= settings.ai_daily_request_limit:
+            raise HTTPException(status_code=429,
+                detail={"code": "ai_daily_quota_exceeded",
+                        "message": "Your rolling 24-hour AI request allowance is exhausted.",
+                        "limit": settings.ai_daily_request_limit,
+                        "used": used_today},
+                headers={"Retry-After": "3600"})
         try:
             reply = await generate_reply(
                 context["messages"], api_key=user_key,
@@ -797,3 +811,16 @@ def chat_activity(days: int = Query(default=14, ge=1, le=90),
         active_days=sum(1 for day in daily if day.count),
         busiest_day=busiest if busiest and busiest.count else None,
         daily=daily, hourly=chat_schemas.hourly_activity(list(stamps)))
+
+
+@router.get("/usage")
+def usage_quota(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Per-account rolling 24-hour AI request budget; no prompt content is exposed."""
+    since = datetime.now(timezone.utc) - timedelta(hours=24)
+    used = db.scalar(select(func.count(ChatMessage.id)).join(
+        Conversation, ChatMessage.conversation_id == Conversation.id).where(
+            Conversation.user_id == user.id, ChatMessage.role == "user",
+            ChatMessage.created_at >= since)) or 0
+    return {"window": "rolling_24h", "limit": settings.ai_daily_request_limit,
+            "used": used, "remaining": max(0, settings.ai_daily_request_limit - used),
+            "max_input_characters": settings.ai_max_input_chars}
