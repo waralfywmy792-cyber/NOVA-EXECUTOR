@@ -1,5 +1,4 @@
--- Compatibility migration: database/001 creates the first task table before 002 adds account features.
--- Apply after 001_initial_schema.sql and 002_vax_core.sql.
+-- VAX runtime compatibility migration. Apply after 002_vax_core.sql.
 ALTER TABLE vax_tasks
     ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES vax_users(id) ON DELETE CASCADE;
 ALTER TABLE vax_tasks
@@ -16,7 +15,7 @@ ALTER TABLE vax_tasks
 ALTER TABLE vax_tasks DROP CONSTRAINT IF EXISTS vax_tasks_status_check;
 ALTER TABLE vax_tasks
     ADD CONSTRAINT vax_tasks_status_check
-    CHECK (status IN ('queued','scheduled','awaiting_approval','running','completed','failed','rejected'));
+    CHECK (status IN ('queued','scheduled','awaiting_approval','running','completed','failed','rejected','cancelled'));
 
 CREATE INDEX IF NOT EXISTS idx_vax_tasks_user_created
     ON vax_tasks(user_id, created_at DESC);
