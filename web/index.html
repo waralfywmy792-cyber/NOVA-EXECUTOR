@@ -1,7 +1,781 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090711"><title>NOVA EXECUTOR</title><link rel="stylesheet" href="/web/app.css"></head>
-<body><main class="shell"><aside class="sidebar"><div class="brand"><span class="brand-mark">N</span><div><b>NOVA</b><small>EXECUTOR</small></div></div><div class="side-label">WORKSPACE</div><div class="nav active">◈ <span>Command Center</span></div><div class="nav">⌘ <span>Agent Network</span><em>10</em></div><div class="nav">▤ <span>Task History</span></div><div class="nav">⬡ <span>Vault & Integrations</span></div><div class="side-bottom"><span class="status-dot"></span> Core API <b id="api-status">Checking</b></div></aside>
-<section class="main"><header><div><div class="eyebrow">PERSONAL AI OPERATIONS</div><h1>Command Center</h1></div><div class="profile">N <span>Workspace</span></div></header>
-<section class="welcome"><div><div class="eyebrow">NOVA SYSTEM / 01</div><h2>What should we<br><span>get done today?</span></h2><p>Describe a task. NOVA will prepare a safe plan before any action is taken.</p></div><div class="orb"><div class="orb-core">N</div></div></section>
-<section class="composer"><label for="command">YOUR COMMAND</label><textarea id="command" maxlength="4000" placeholder="Tell NOVA what you want to accomplish..."></textarea><div class="compose-foot"><span>Planning preview only · No action runs without approval</span><button id="send">Prepare plan ↗</button></div></section>
-<section class="result" id="result" hidden><div class="result-head"><b>PLAN PREVIEW</b><span id="task-status">QUEUED</span></div><p id="result-message"></p><div id="agents" class="agents"></div></section><footer>NOVA EXECUTOR <span>SECURE BY DESIGN · HUMAN CONTROL</span></footer></section></main><script src="/web/app.js"></script></body></html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#090711"><meta name="description" content="VAX - افحص موقعك! فحص حقيقي بإذن مكتوب مسجل."><meta name="color-scheme" content="dark"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="VAX"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/web/icon.svg" type="image/svg+xml"><title>VAX - افحص موقعك!</title><link rel="stylesheet" href="/web/app.css">
+<style>
+/* Toast, shortcut help, mobile navigation and reduced-motion rules.
+   Kept inline after app.css so cascade order is unchanged. */
+/* ---------- toast + shortcut help ---------- */
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(22px + env(safe-area-inset-bottom));
+  z-index: 90;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 13px 18px;
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  background: #241a3d;
+  color: #fff;
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.5);
+  font-size: 14px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.toast-success {
+  border-color: var(--ok);
+}
+
+.toast-error {
+  border-color: var(--danger);
+  background: #381a28;
+}
+
+.shortcut-help {
+  margin: 0 0 18px;
+  padding: 16px 20px;
+  border: 1px solid var(--accent);
+  border-radius: 14px;
+  background: var(--panel-2);
+}
+
+.shortcut-help ul {
+  display: grid;
+  gap: 9px;
+  margin: 8px 0;
+  padding-left: 20px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* ---------- mobile: bottom scrollable navigation ---------- */
+
+@media (max-width: 860px) {
+  .shell {
+    display: block;
+  }
+
+  .main {
+    padding: 18px 14px calc(118px + env(safe-area-inset-bottom));
+  }
+
+  /* The sidebar becomes a thumb-reachable bottom bar. Every section
+     stays reachable by horizontal scrolling; nothing is hidden. */
+  .sidebar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
+    z-index: 80;
+    height: auto;
+    flex-direction: row;
+    align-items: stretch;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    border-right: 0;
+    border-top: 1px solid var(--line);
+    background: rgba(13, 9, 24, 0.97);
+    scroll-snap-type: x proximity;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+  }
+
+  .brand,
+  .side-label,
+  .side-bottom {
+    display: none;
+  }
+
+  .nav {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 82px;
+    min-height: 56px;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    padding: 8px 10px;
+    font-size: 11px;
+    line-height: 1.2;
+    text-align: center;
+    scroll-snap-align: start;
+  }
+
+  .nav.active {
+    box-shadow: inset 0 2px 0 var(--accent);
+  }
+
+  .nav em {
+    margin: 0;
+  }
+
+  .toast {
+    bottom: calc(104px + env(safe-area-inset-bottom));
+  }
+
+  .welcome {
+    align-items: flex-start;
+  }
+
+  .orb {
+    width: 76px;
+  }
+
+  .filter-bar,
+  .note-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .filter-field {
+    flex-basis: auto;
+  }
+
+  .filter-bar .small-action,
+  .note-form .small-action {
+    width: 100%;
+  }
+
+  .button-row > button {
+    flex: 1 1 auto;
+  }
+
+  /* 16px inputs stop iOS Safari from auto-zooming on focus. */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  #sandbox-code {
+    font-size: 15px;
+  }
+
+  .chat-bubble {
+    max-width: 96%;
+  }
+
+  .summary-stats {
+    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  }
+}
+
+@media (max-width: 460px) {
+  .agent-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .welcome {
+    flex-direction: column;
+  }
+
+  .result-head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .chat-actions {
+    width: 100%;
+  }
+
+  .step-item,
+  .task-row {
+    padding: 12px;
+  }
+}
+
+/* ---------- reduced motion ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ---------- accessibility + system panels ---------- */
+
+/* A visible focus ring for keyboard and switch users on every control,
+   without changing the look for pointer users. */
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.skip-link:focus-visible {
+  outline-offset: 0;
+}
+
+/* Comfortable touch targets on coarse pointers (phones/tablets). */
+@media (pointer: coarse) {
+  button,
+  select,
+  input,
+  summary {
+    min-height: 44px;
+  }
+
+  .small-action,
+  .text-button {
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+}
+
+/* Windows High Contrast / forced-colours: keep borders and focus
+   visible when the palette is replaced by the operating system. */
+@media (forced-colors: active) {
+  .nav.active,
+  .toast,
+  .shortcut-help,
+  .health-box,
+  .policy-box {
+    border: 1px solid CanvasText;
+  }
+
+  :focus-visible {
+    outline-color: Highlight;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .chat-intro,
+  .panel-status,
+  .card-meta {
+    color: var(--text);
+  }
+}
+
+.health-box,
+.policy-box {
+  margin: 0 0 18px;
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel-2);
+}
+
+.health-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.health-cell {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.health-cell b {
+  display: block;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.health-cell small {
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.policy-list {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding-left: 20px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.field-hint {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+</style></head>
+<body><a class="skip-link" href="#main-content">Skip to main content</a><main class="shell"><aside class="sidebar" aria-label="Workspace sections"><div class="brand"><img class="brand-logo" src="/web/icon.svg" alt="شعار VAX" width="44" height="44"><div><b>VAX</b></div></div><div class="side-label">WORKSPACE</div>
+<button class="nav active" data-panel="command-panel">◈ <span>Command Center</span></button><button class="nav" data-panel="chat-panel">✧ <span>AI Conversation</span></button><button class="nav" data-panel="agents-panel">⌘ <span>Agent Network</span><em>10</em></button><button class="nav" data-panel="command-panel" data-scroll="history">▤ <span>Task History</span></button><button class="nav" data-panel="vault-panel">⬡ <span>Vault & Integrations</span></button><button class="nav" data-panel="tools-panel">⚒ <span>Tools</span></button><button class="nav" type="button" data-panel="sandbox-panel">⌗ <span>Sandbox</span></button><button class="nav" data-panel="memory-panel">✦ <span>Memory</span></button><button class="nav" data-panel="dispatch-panel">⇶ <span>Agent Dispatch</span></button><button class="nav" data-panel="approvals-panel">✓ <span>Approvals</span></button><button class="nav" data-panel="browser-panel">◎ <span>Browser Agent</span></button><button class="nav" data-panel="sessions-panel">⛉ <span>Sessions & Recovery</span></button><button class="nav" data-panel="workspace-panel">⚙ <span>Settings & Data</span></button><div class="side-bottom"><span class="status-dot" aria-hidden="true"></span> Core API <b id="api-status" role="status" aria-live="polite">Checking</b></div></aside>
+<section class="main" id="main-content" tabindex="-1" aria-label="Workspace content"><header><div><div class="eyebrow">VAX · وضع حقيقي</div><h1>VAX - افحص موقعك!</h1></div><button class="profile" id="profile" type="button">Guest workspace</button></header>
+<section class="welcome" id="real-scan-hero"><div><div class="eyebrow">وضع حقيقي · الأساسي</div><h2>VAX - افحص موقعك!</h2><p>ادخل اسم الموقع، وافحص!</p><form id="real-scan-form" class="vault-form"><label for="real-scan-target">اسم الموقع</label><input id="real-scan-target" type="text" inputmode="url" autocomplete="off" maxlength="320" placeholder="example.com" required><button id="real-scan-run" type="submit">افحص!</button></form><p class="field-hint">الفحص الحقيقي للشركات يحتاج إذناً مكتوباً مسجلاً للهدف نفسه. من غير إذن: لا! هات إذن مكتوب الأول.</p><pre id="real-scan-output" aria-live="polite"></pre><p><a class="text-button" href="#training-lab-section">جرب في مختبر تدريب</a></p></div><div class="orb"><img class="hero-logo" src="/web/icon.svg" alt="شعار VAX"></div></section>
+<script>
+document.getElementById('real-scan-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const out = document.getElementById('real-scan-output');
+  const token = sessionStorage.getItem('vax_access_token') || '';
+  if (!token) { out.textContent = 'سجل دخولك الأول، وبعدها افحص بإذن مكتوب مسجل.'; return; }
+  out.textContent = 'بفحص...';
+  try {
+    const res = await fetch('/v1/scan-modes/real/scan', {method:'POST',
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+      body: JSON.stringify({target: document.getElementById('real-scan-target').value})});
+    const data = await res.json();
+    out.textContent = res.ok
+      ? data.summary_ar + '\n' + data.findings.map(f => '- [' + f.severity + '] ' + f.title_ar).join('\n')
+      : (data.detail || 'الفحص متعملش.');
+  } catch (e) { out.textContent = 'الفحص متعملش: مشكلة اتصال.'; }
+});
+</script>
+<section class="auth-panel" id="auth-panel"><div class="eyebrow">SECURE WORKSPACE ACCESS</div><h2 id="auth-title">Welcome to VAX</h2><p id="auth-description">Create your account or sign in to access your private workspace.</p><form id="auth-form"><label for="email">EMAIL</label><input id="email" type="email" autocomplete="email" required maxlength="320" placeholder="you@example.com"><label for="password">PASSWORD</label><input id="password" type="password" autocomplete="current-password" required minlength="12" maxlength="128" placeholder="At least 12 characters" aria-describedby="password-hint"><p class="field-hint" id="password-hint">At least 12 characters. Use a password you do not reuse elsewhere.</p><button id="auth-submit" type="submit">Sign in</button></form><button class="text-button" id="auth-switch" type="button">New here? Create an account</button>
+<form id="reset-request-form" class="vault-form"><label for="reset-email">FORGOT PASSWORD</label><input id="reset-email" type="email" autocomplete="email" maxlength="320" placeholder="you@example.com"><button type="submit">Request reset link</button></form>
+<form id="reset-confirm-form" class="vault-form"><label for="reset-token">RESET TOKEN FROM EMAIL</label><input id="reset-token" autocomplete="off" maxlength="200"><label for="reset-password">NEW PASSWORD</label><input id="reset-password" type="password" autocomplete="new-password" minlength="12" maxlength="128"><button type="submit">Set new password</button></form>
+<p class="auth-error" id="reset-message" role="status"></p><p class="auth-error" id="auth-error" role="status"></p></section>
+<div id="workspace" hidden>
+<div id="command-panel" class="workspace-panel"><section class="welcome"><div><div class="eyebrow">VAX SYSTEM / 01</div><h2>What should we<br><span>get done today?</span></h2><p>Describe a task. VAX will save it and prepare a safe multi-agent analysis before any action is taken.</p></div><div class="orb"><div class="orb-core">N</div></div></section>
+<section class="composer"><label for="command">NEW TASK</label><textarea id="command" maxlength="4000" placeholder="Describe a task for VAX to plan..."></textarea><div class="compose-foot"><span>Analysis only · No external actions are executed</span><button id="send">Prepare plan ↗</button></div></section>
+<section class="result" id="result" hidden><div class="result-head"><b>PLAN PREVIEW</b><span id="task-status">QUEUED</span></div><p id="result-message"></p><div id="agents" class="agents"></div></section>
+<section class="result" id="history"><div class="result-head"><b>RECENT TASKS</b><button class="text-button" id="refresh-tasks" type="button">Refresh</button></div><div id="task-list"></div></section>
+<section class="result" id="approval-section"><div class="result-head"><b>APPROVAL REQUESTS</b></div><div id="approval-list">No pending approvals.</div></section></div>
+<section class="result chat-panel workspace-panel" id="chat-panel" hidden><div class="result-head"><b>VAX BRAIN · AI CONVERSATION</b><div class="chat-actions"><select id="conversation-picker" aria-label="Saved conversations"><option value="">Recent conversations</option></select><button class="small-action" id="new-conversation" type="button">New chat</button></div></div><p class="chat-intro">Ask questions or discuss a task. VAX can analyze and plan; external actions are not enabled.</p><div id="chat-messages" class="chat-messages"><div class="chat-bubble assistant">Hello. I'm VAX BRAIN. What would you like to work on?</div></div><form id="chat-form" class="chat-form"><textarea id="chat-input" rows="2" maxlength="4000" placeholder="Message VAX..." required></textarea><button id="chat-send" type="submit">Send ↗</button></form><p id="chat-error" class="auth-error"></p></section>
+<section class="result workspace-panel" id="agents-panel" hidden><div class="result-head"><b>VAX AGENT NETWORK</b><span>ANALYSIS ROLES</span></div><p class="chat-intro">These roles participate in the three-stage model analysis or are reserved for later tool-enabled phases.</p><div class="agent-grid" id="agent-grid"></div></section>
+<section class="result workspace-panel" id="vault-panel" hidden><div class="result-head"><b>VAX VAULT</b><span>ENCRYPTED CREDENTIALS</span></div><p class="chat-intro">Save an AI provider key. It is encrypted on the server and never displayed again. The server must have VAX_VAULT_ENCRYPTION_KEY configured and VAX_AI_PROVIDER set to the matching provider.</p><form id="vault-form" class="vault-form"><label for="vault-provider">PROVIDER</label><select id="vault-provider"><option value="openai">OpenAI</option><option value="openai_compatible">OpenAI-compatible</option></select><label for="vault-key">API KEY</label><input id="vault-key" type="password" autocomplete="off" minlength="20" maxlength="500" placeholder="Paste provider key" required><button id="vault-save" type="submit">Encrypt and save</button></form><p id="vault-message" class="chat-intro"></p><div id="vault-list"></div></section>
+<section class="result workspace-panel" id="tools-panel" hidden><div class="result-head"><b>TOOL REGISTRY</b><button class="small-action" id="refresh-tools" type="button">Refresh</button></div><p class="chat-intro">Safe tools run immediately. High-risk tools create an approval request first.</p>
+<div class="filter-bar" role="search" aria-label="Filter tools">
+  <div class="filter-field">
+    <label for="tool-search">SEARCH TOOLS</label>
+    <input id="tool-search" type="search" autocomplete="off" maxlength="120"
+           placeholder="Name, description, category, permission or risk">
+  </div>
+  <div class="filter-field">
+    <label for="tool-category">CATEGORY</label>
+    <select id="tool-category">
+      <option value="">All categories</option>
+    </select>
+  </div>
+  <button class="small-action" id="tool-filter-clear" type="button">Clear filters</button>
+</div>
+<p class="panel-status" id="tool-filter-status" role="status" aria-live="polite"></p>
+<p class="panel-status" id="tool-summary-line" role="status" aria-live="polite"></p>
+<div id="tool-list"></div><form id="tool-form" class="vault-form"><label for="tool-name">TOOL</label><select id="tool-name"></select><label for="tool-args">ARGS (JSON)</label><textarea id="tool-args" rows="4" maxlength="4000" spellcheck="false" aria-describedby="tool-json-help">{}</textarea>
+<details class="json-help" open>
+  <summary>JSON example for the selected tool</summary>
+  <p id="tool-json-help">Choose a tool above. Arguments must be one JSON object, for example <code>{"text":"hello"}</code>. Keys and values use double quotes; numbers and booleans do not.</p>
+  <pre id="tool-json-example" tabindex="0">{}</pre>
+  <div class="button-row">
+    <button class="small-action" id="tool-example-use" type="button">Use this example</button>
+    <button class="small-action" id="tool-json-format" type="button">Validate &amp; format JSON</button>
+  </div>
+  <p class="panel-status" id="tool-json-status" role="status" aria-live="polite"></p>
+</details>
+<button id="tool-run" type="submit">Run tool</button></form><p id="tool-output" class="chat-intro" role="status" aria-live="polite"></p></section>
+<section class="result workspace-panel" id="memory-panel" hidden><div class="result-head"><b>LONG-TERM MEMORY</b><button class="small-action" id="refresh-memory" type="button">Refresh</button></div>
+<div class="summary-box" id="memory-summary" aria-live="polite">
+  <b>Memory summary</b>
+  <p class="chat-intro" id="memory-summary-text">Summary will appear after your memories load.</p>
+  <div class="summary-stats" id="memory-summary-stats"></div>
+</div>
+<form id="memory-search-form" class="filter-bar" role="search" aria-label="Search memories">
+  <div class="filter-field">
+    <label for="memory-search">SEARCH MEMORY</label>
+    <input id="memory-search" type="search" autocomplete="off" maxlength="200"
+           placeholder="Search title, content or tags">
+  </div>
+  <button class="small-action" id="memory-search-submit" type="submit">Search</button>
+  <button class="small-action" id="memory-search-clear" type="button">Show all</button>
+</form>
+<p class="panel-status" id="memory-search-status" role="status" aria-live="polite"></p>
+<form id="memory-form" class="vault-form"><label for="memory-title">TITLE</label><input id="memory-title" maxlength="160" required><label for="memory-content">CONTENT</label><textarea id="memory-content" rows="3" maxlength="4000" required></textarea><label for="memory-tags">TAGS (comma separated)</label><input id="memory-tags" maxlength="200"><button type="submit">Save memory</button></form><p id="memory-message" class="chat-intro" role="status" aria-live="polite"></p><div id="memory-list"></div>
+<section class="related-box" id="memory-related" hidden aria-live="polite">
+  <div class="result-head">
+    <b id="memory-related-title">RELATED MEMORIES</b>
+    <button class="small-action" id="memory-related-close" type="button">Close</button>
+  </div>
+  <p class="panel-status" id="memory-related-status" role="status"></p>
+  <div id="memory-related-list"></div>
+</section></section>
+<section class="result workspace-panel" id="dispatch-panel" hidden><div class="result-head"><b>AGENT DISPATCH</b><button class="small-action" id="refresh-dispatch" type="button">Refresh</button></div><form id="dispatch-form" class="vault-form"><label for="dispatch-instruction">INSTRUCTION</label><textarea id="dispatch-instruction" rows="2" maxlength="4000" required></textarea><button type="submit">Dispatch to agents</button></form><p id="dispatch-message" class="chat-intro" role="status" aria-live="polite"></p>
+<p class="panel-status" id="dispatch-summary" role="status" aria-live="polite"></p>
+<div id="dispatch-list"></div></section>
+<section class="result workspace-panel" id="sandbox-panel" hidden aria-labelledby="sandbox-title">
+  <div class="result-head">
+    <b id="sandbox-title">SAFE CODE SANDBOX</b>
+    <span>NO IMPORTS · NO FILES · NO NETWORK</span>
+  </div>
+  <p class="chat-intro">
+    Run a short Python-style snippet in VAX's restricted sandbox. It can calculate,
+    loop and <code>print()</code>, but it cannot import modules, read files, use the
+    network or change your workspace. Maximum 4,000 characters.
+  </p>
+  <div class="button-row" role="group" aria-label="Safe sandbox examples">
+    <button class="small-action sandbox-example" type="button" data-example="squares">Example: squares</button>
+    <button class="small-action sandbox-example" type="button" data-example="words">Example: word count</button>
+    <button class="small-action sandbox-example" type="button" data-example="fibonacci">Example: Fibonacci</button>
+    <button class="small-action sandbox-example" type="button" data-example="stats">Example: list stats</button>
+  </div>
+  <form id="sandbox-form" class="vault-form sandbox-form">
+    <label for="sandbox-code">CODE</label>
+    <textarea id="sandbox-code" rows="9" maxlength="4000" spellcheck="false"
+              aria-describedby="sandbox-counter sandbox-status"
+              placeholder="print('Hello from VAX')"></textarea>
+    <div class="sandbox-meta">
+      <span id="sandbox-counter" aria-live="polite">0 / 4,000 characters</span>
+      <span>Ctrl/⌘ + Enter to run</span>
+    </div>
+    <div class="button-row">
+      <button id="sandbox-run" type="submit">Run safely</button>
+      <button class="small-action" id="sandbox-check" type="button">Check syntax only</button>
+      <button class="small-action" id="sandbox-clear" type="button">Clear</button>
+      <button class="small-action" id="sandbox-copy" type="button" disabled>Copy output</button>
+    </div>
+  </form>
+  <p class="panel-status" id="sandbox-limits" role="status" aria-live="polite"></p>
+  <p class="panel-status" id="sandbox-status" role="status" aria-live="polite"></p>
+  <section class="sandbox-output" id="sandbox-output-box" hidden aria-live="polite">
+    <div class="result-head">
+      <b>OUTPUT</b>
+      <span id="sandbox-meta"></span>
+    </div>
+    <pre id="sandbox-output" tabindex="0"></pre>
+    <p class="chat-intro" id="sandbox-result"></p>
+  </section>
+  <p class="auth-error" id="sandbox-error" role="alert"></p>
+</section>
+<section class="result workspace-panel" id="approvals-panel" hidden><div class="result-head"><b>HUMAN APPROVALS</b><button class="small-action" id="refresh-approvals" type="button">Refresh</button></div><p class="chat-intro">Approvals expire. Approved high-risk tools run exactly once.</p><div id="approvals-full-list"></div></section>
+<section class="result workspace-panel" id="browser-panel" hidden aria-labelledby="browser-title">
+  <div class="result-head">
+    <b id="browser-title">BROWSER AGENT · READ ONLY</b>
+    <button class="small-action" id="refresh-browser-tasks" type="button">Refresh tasks</button>
+  </div>
+  <p class="chat-intro">
+    Ask VAX to read one public HTTPS page (allowlisted hosts only). Nothing is
+    fetched until you approve it in Approvals; then it runs exactly once and
+    returns the title, description, headings, visible text, images and
+    deduplicated links. Scripts never run and forms are never submitted.
+  </p>
+  <div class="policy-box">
+    <div class="result-head">
+      <b>READING POLICY</b>
+      <button class="small-action" id="browser-policy-refresh" type="button">Refresh policy</button>
+    </div>
+    <p class="panel-status" id="browser-policy" role="status" aria-live="polite">
+      Policy will load when you open this section.
+    </p>
+    <ul class="policy-list">
+      <li>HTTPS only, allowlisted hosts only, redirects are not followed.</li>
+      <li>Private, local and internal addresses are refused (SSRF protection).</li>
+      <li>Every fetch needs your approval first and then runs exactly once.</li>
+    </ul>
+  </div>
+  <form id="browser-form" class="vault-form">
+    <label for="browser-url">PAGE URL</label>
+    <input id="browser-url" type="url" inputmode="url" autocomplete="off"
+           spellcheck="false" maxlength="2048" placeholder="https://example.com/"
+           aria-describedby="browser-url-hint" required>
+    <p class="field-hint" id="browser-url-hint">
+      Use “Check URL first” to test the address without fetching anything or
+      creating an approval.
+    </p>
+    <div class="button-row">
+      <button type="submit">Request approval to read</button>
+      <button class="small-action" id="browser-validate" type="button">Check URL first</button>
+    </div>
+  </form>
+  <p class="chat-intro" id="browser-message" role="status" aria-live="polite"></p>
+  <div class="result-head"><b>TASK STATUS</b></div>
+  <div id="browser-task-list"></div>
+</section>
+<section class="result workspace-panel" id="sessions-panel" hidden><div class="result-head"><b>SESSIONS & DEVICES</b><button class="small-action" id="refresh-sessions" type="button">Refresh</button></div><p class="chat-intro" id="email-verified-note"></p><div id="session-list"></div><form id="verify-form" class="vault-form"><button type="submit">Request email verification link</button><label for="verify-token">VERIFICATION TOKEN FROM EMAIL</label><input id="verify-token" autocomplete="off" maxlength="200"><button id="verify-confirm" type="button">Confirm email</button></form><p class="chat-intro" id="sessions-message"></p></section>
+<section class="result workspace-panel" id="workspace-panel" hidden><div class="result-head"><b>SETTINGS, NOTIFICATIONS & DATA</b><button class="small-action" id="refresh-workspace" type="button">Refresh</button></div><p class="chat-intro" id="metrics-line"></p>
+<div class="health-box">
+  <div class="result-head">
+    <b>SYSTEM HEALTH</b>
+    <button class="small-action" id="refresh-health" type="button">Refresh health</button>
+  </div>
+  <p class="panel-status" id="health-status" role="status" aria-live="polite">Health will load when you open this section.</p>
+  <div class="health-grid" id="health-grid"></div>
+</div><form id="preferences-form" class="vault-form"><label for="pref-language">LANGUAGE</label><select id="pref-language"><option value="ar">العربية</option><option value="en">English</option><option value="it">Italiano</option><option value="ru">Русский</option></select><label for="pref-theme">THEME</label><select id="pref-theme"><option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option></select><label for="pref-agent">DEFAULT AGENT</label><select id="pref-agent"><option value="brain">BRAIN</option><option value="coder">CODER</option><option value="research">RESEARCH</option><option value="security">SECURITY</option></select><button type="submit">Save settings</button></form><p class="chat-intro" id="workspace-message"></p><div class="result-head"><b>NOTIFICATIONS</b><button class="small-action" id="read-all-notifications" type="button">Mark all read</button></div><div id="notification-list"></div><div class="result-head"><b>YOUR DATA</b></div><button class="small-action" id="export-data" type="button">Export my data (JSON)</button><form id="import-form" class="vault-form"><label for="import-json">IMPORT JSON</label><textarea id="import-json" rows="3" maxlength="200000" placeholder="Paste an earlier VAX export"></textarea><button type="submit">Import memories & settings</button></form></section>
+</div>
+<section class="shortcut-help" id="shortcut-help" hidden aria-labelledby="shortcut-help-title">
+  <div class="result-head">
+    <b id="shortcut-help-title">KEYBOARD SHORTCUTS</b>
+    <button class="small-action" id="shortcut-help-close" type="button">Close</button>
+  </div>
+  <ul>
+    <li><kbd>Alt</kbd> + <kbd>1</kbd>–<kbd>9</kbd> — open a workspace section</li>
+    <li><kbd>/</kbd> — focus search in Tools or Memory</li>
+    <li><kbd>Ctrl/⌘</kbd> + <kbd>Enter</kbd> — run the sandbox code</li>
+    <li><kbd>?</kbd> — show or hide this help</li>
+    <li><kbd>Esc</kbd> — close this help or dismiss a message</li>
+  </ul>
+</section>
+<footer>VAX <span>SECURE BY DESIGN · HUMAN CONTROL</span>
+  <button class="text-button" id="shortcut-help-open" type="button">Keyboard shortcuts (?)</button>
+</footer>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div></section></main><script src="/web/app.js"></script><script src="/web/service-worker.js"></script><script>if("serviceWorker" in navigator){navigator.serviceWorker.register("/service-worker.js").catch(()=>{});}</script>
+<section id="stealth-section" class="card">
+  <h2>STEALTH · نظام التخفي</h2>
+  <p>الصق أي نص، وهنخفي الأسرار والبيانات الحساسة قبل العرض أو الحفظ.</p>
+  <textarea id="stealth-input" rows="4" placeholder="مثال تدريبي: بريدي test@example.com وكلمة السر: demo1234"></textarea>
+  <button id="stealth-run" type="button">اخفي البيانات الحساسة</button>
+  <pre id="stealth-output" aria-live="polite"></pre>
+</section>
+<script>
+document.getElementById('stealth-run').addEventListener('click', async () => {
+  const out = document.getElementById('stealth-output');
+  const token = sessionStorage.getItem('vax_access_token') || '';
+  try {
+    const res = await fetch('/v1/stealth/redact', {method:'POST',
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+      body: JSON.stringify({text: document.getElementById('stealth-input').value})});
+    const data = await res.json();
+    out.textContent = res.ok ? data.summary_ar + '\n' + data.text
+                             : 'سجل دخولك الأول عشان تستخدم نظام التخفي.';
+  } catch (e) { out.textContent = 'حصلت مشكلة في الاتصال.'; }
+});
+</script>
+</body></html>
+
+<section id="radar-section" class="card">
+  <h2>RADAR · نظام الرادار</h2>
+  <p>رصد حالة الخادم وقاعدة البيانات والمهام والوكلاء والطابور، وتنبيهات بحدودك.</p>
+  <button id="radar-scan" type="button">امسح بالرادار دلوقتي</button>
+  <pre id="radar-output" aria-live="polite"></pre>
+</section>
+<script>
+document.getElementById('radar-scan').addEventListener('click', async () => {
+  const out = document.getElementById('radar-output');
+  const token = sessionStorage.getItem('vax_access_token') || '';
+  try {
+    const res = await fetch('/v1/radar/scan', {method:'POST',
+      headers:{'Authorization':'Bearer '+token}});
+    const data = await res.json();
+    if (!res.ok) { out.textContent = 'سجل دخولك الأول عشان تستخدم الرادار.'; return; }
+    const s = data.snapshot;
+    out.textContent = data.health.summary_ar + ' (درجة الصحة ' + data.health.score + '/100)\n'
+      + 'قاعدة البيانات: ' + s.database.status + ' · الطابور: ' + s.queue.queued
+      + ' · شغال: ' + s.queue.running + ' · موافقات منتظرة: ' + s.approvals.pending + '\n'
+      + (data.alerts.length ? data.alerts.map(a => 'تنبيه: ' + a.message_ar).join('\n')
+                            : 'مفيش تنبيهات.');
+  } catch (e) { out.textContent = 'حصلت مشكلة في الاتصال.'; }
+});
+</script>
+
+<section id="quickreply-section" class="card">
+  <h2>QUICK REPLY · نظام الرد السريع</h2>
+  <p>اكتب طلب قصير متكرر، وهنرد فوراً من القوالب المخزنة ونقيس زمن الرد.</p>
+  <input id="quickreply-input" type="text" maxlength="2000" placeholder="مثال تدريبي: السلام عليكم">
+  <button id="quickreply-run" type="button">رد بسرعة</button>
+  <pre id="quickreply-output" aria-live="polite"></pre>
+</section>
+<script>
+document.getElementById('quickreply-run').addEventListener('click', async () => {
+  const out = document.getElementById('quickreply-output');
+  const token = sessionStorage.getItem('vax_access_token') || '';
+  const started = performance.now();
+  try {
+    const res = await fetch('/v1/quickreply/reply', {method:'POST',
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+      body: JSON.stringify({text: document.getElementById('quickreply-input').value})});
+    const data = await res.json();
+    if (!res.ok) { out.textContent = 'سجل دخولك الأول عشان تستخدم الرد السريع.'; return; }
+    const ms = Math.round(performance.now() - started);
+    out.textContent = data.needs_ai
+      ? 'النية: ' + data.intent + ' — الطلب ده محتاج الذكاء الاصطناعي (' + ms + 'ms)'
+      : data.reply + '\nالنية: ' + data.intent + ' · المصدر: ' + data.source
+        + (data.cached ? ' · من الكاش' : '') + ' · زمن الرد: ' + ms + 'ms';
+  } catch (e) { out.textContent = 'حصلت مشكلة في الاتصال.'; }
+});
+</script>
+
+<section id="crypto-section" class="card">
+  <h2>ENCRYPTION · نظام التشفير</h2>
+  <p>شفر نص بمفتاحك الخاص، وفك تشفيره، ودوّر المفتاح. استخدم بيانات آمنة.</p>
+  <textarea id="crypto-input" rows="3" placeholder="مثال تدريبي: رسالة تجربة سرية"></textarea>
+  <button id="crypto-key" type="button">اعمل مفتاحي</button>
+  <button id="crypto-encrypt" type="button">شفر</button>
+  <button id="crypto-decrypt" type="button">فك التشفير</button>
+  <pre id="crypto-output" aria-live="polite"></pre>
+</section>
+<script>
+let vaxEnvelope = null;
+async function vaxCrypto(path, body) {
+  const token = sessionStorage.getItem('vax_access_token') || '';
+  const res = await fetch(path, {method:'POST',
+    headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+    body: JSON.stringify(body || {})});
+  return [res.ok, await res.json()];
+}
+document.getElementById('crypto-key').addEventListener('click', async () => {
+  const out = document.getElementById('crypto-output');
+  const [ok, data] = await vaxCrypto('/v1/crypto/keys', {label:'default'});
+  out.textContent = ok ? 'اتعمل مفتاحك، نسخة ' + data.version
+    : (data.detail || 'سجل دخولك الأول عشان تستخدم التشفير.');
+});
+document.getElementById('crypto-encrypt').addEventListener('click', async () => {
+  const out = document.getElementById('crypto-output');
+  const [ok, data] = await vaxCrypto('/v1/crypto/encrypt',
+    {text: document.getElementById('crypto-input').value});
+  if (!ok) { out.textContent = data.detail || 'حصلت مشكلة.'; return; }
+  vaxEnvelope = data;
+  out.textContent = data.summary_ar + '\nبصمة النص المشفر: '
+    + data.ciphertext_fingerprint.slice(0, 16) + '…';
+});
+document.getElementById('crypto-decrypt').addEventListener('click', async () => {
+  const out = document.getElementById('crypto-output');
+  if (!vaxEnvelope) { out.textContent = 'شفر نص الأول.'; return; }
+  const [ok, data] = await vaxCrypto('/v1/crypto/decrypt',
+    {envelope: vaxEnvelope});
+  out.textContent = ok ? data.summary_ar + '\n' + data.text
+                       : (data.detail || 'حصلت مشكلة.');
+});
+</script>
+
+<section id="vax-section" class="card">
+  <h2>VAX · النظام الرئيسي</h2>
+  <p>VAX بيربط الأنظمة: اكتب أمر مركب زي «نقي وشفر وامسح بالرادار» وهيتنفذ بالترتيب الآمن. استخدم بيانات آمنة.</p>
+  <p><strong>وضع حقيقي:</strong> للشركات الحقيقية، ولازم إذن مكتوب مسجل قبل أي فحص. من غير إذن: لا! هات إذن مكتوب الأول.</p>
+  <input id="vax-command" type="text" placeholder="مثال: نقي النص وشفره وامسح بالرادار">
+  <textarea id="vax-text" rows="3" placeholder="مثال تدريبي: كلمة السر: تجربة1234 وبريدي demo@example.com"></textarea>
+  <button id="vax-board" type="button">لوحة الأنظمة</button>
+  <button id="vax-run" type="button">نفذ عبر VAX</button>
+  <pre id="vax-output" aria-live="polite"></pre>
+</section>
+<script>
+async function vaxVax(path, body) {
+  const token = sessionStorage.getItem('vax_access_token') || '';
+  const res = await fetch(path, {method: body ? 'POST' : 'GET',
+    headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+    body: body ? JSON.stringify(body) : undefined});
+  return [res.ok, await res.json()];
+}
+document.getElementById('vax-board').addEventListener('click', async () => {
+  const out = document.getElementById('vax-output');
+  const [ok, data] = await vaxVax('/v1/vax/systems');
+  out.textContent = ok
+    ? data.summary_ar + '\n' + data.systems.map(s =>
+        s.name_ar + ' · ' + s.language + ' · ' + s.status).join('\n')
+    : (data.detail || 'سجل دخولك الأول عشان تستخدم VAX.');
+});
+document.getElementById('vax-run').addEventListener('click', async () => {
+  const out = document.getElementById('vax-output');
+  const [ok, data] = await vaxVax('/v1/vax/run', {
+    command: document.getElementById('vax-command').value,
+    text: document.getElementById('vax-text').value});
+  out.textContent = ok
+    ? data.summary_ar + '\n' + (data.results || []).map(r =>
+        r.step + ': ' + r.summary_ar).join('\n')
+    : (data.detail || 'حصلت مشكلة.');
+});
+</script>
+
+<section id="trial-section" class="card">
+  <h2>TRIAL · نظام التجربة</h2>
+  <p>تجربة 10 دقايق وبعد كده تقفل لوحدها. العد التنازلي شغال هنا، والتفعيل برمز أو ببريد مؤكد.</p>
+  <p id="trial-countdown" aria-live="polite">--:--</p>
+  <button id="trial-start" type="button">ابدأ التجربة</button>
+  <button id="trial-status" type="button">حالة التجربة</button>
+  <input id="trial-code" type="text" placeholder="رمز التفعيل">
+  <button id="trial-activate" type="button">فعّل بالرمز</button>
+  <pre id="trial-output" aria-live="polite"></pre>
+</section>
+<script>
+let vaxTrialTimer = null;
+async function vaxTrial(path, body) {
+  const token = sessionStorage.getItem('vax_access_token') || '';
+  const res = await fetch(path, {method: body ? 'POST' : 'GET',
+    headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+    body: body ? JSON.stringify(body) : undefined});
+  return [res.ok, await res.json()];
+}
+function vaxTrialShow(data) {
+  const out = document.getElementById('trial-output');
+  const clock = document.getElementById('trial-countdown');
+  clock.textContent = data.countdown || '--:--';
+  out.textContent = data.summary_ar || data.detail || '';
+  clearInterval(vaxTrialTimer);
+  if (data.is_active && data.remaining_seconds > 0) {
+    let left = data.remaining_seconds;
+    vaxTrialTimer = setInterval(() => {
+      left = Math.max(0, left - 1);
+      const m = String(Math.floor(left / 60)).padStart(2, '0');
+      const s = String(left % 60).padStart(2, '0');
+      clock.textContent = m + ':' + s;
+      if (left === 0) {
+        clearInterval(vaxTrialTimer);
+        vaxTrial('/v1/trial/status').then(([, fresh]) => vaxTrialShow(fresh));
+      }
+    }, 1000);
+  }
+}
+document.getElementById('trial-start').addEventListener('click', async () => {
+  const [, data] = await vaxTrial('/v1/trial/start', {});
+  vaxTrialShow(data);
+});
+document.getElementById('trial-status').addEventListener('click', async () => {
+  const [, data] = await vaxTrial('/v1/trial/status');
+  vaxTrialShow(data);
+});
+document.getElementById('trial-activate').addEventListener('click', async () => {
+  const [, data] = await vaxTrial('/v1/trial/activate',
+    {code: document.getElementById('trial-code').value});
+  vaxTrialShow(data);
+});
+</script>
+
+<section id="codeview-section" class="card">
+  <h2>CODE VIEW · نظام عرض الكود</h2>
+  <p>شوف بس متلمسش: عرض وبحث للقراءة فقط، والأسرار بتتخفى قبل العرض.</p>
+  <input id="codeview-path" type="text" value="vax_api/services/codeview.py" aria-label="مسار الملف">
+  <button id="codeview-view" type="button">اعرض الملف</button>
+  <input id="codeview-query" type="text" placeholder="ابحث في الكود" aria-label="بحث في الكود">
+  <button id="codeview-search" type="button">ابحث</button>
+  <button id="codeview-list" type="button">قائمة الملفات</button>
+  <pre id="codeview-output" aria-live="polite"></pre>
+</section>
+<script>
+async function vaxCodeView(path) {
+  const token = sessionStorage.getItem('vax_access_token') || '';
+  const res = await fetch(path, {headers: {'Authorization': 'Bearer ' + token}});
+  return [res.ok, await res.json()];
+}
+document.getElementById('codeview-view').addEventListener('click', async () => {
+  const out = document.getElementById('codeview-output');
+  const path = document.getElementById('codeview-path').value;
+  const [ok, data] = await vaxCodeView(
+    '/v1/codeview/file?path=' + encodeURIComponent(path));
+  out.textContent = ok
+    ? data.summary_ar + '\n' + data.lines.map(
+        l => l.number + '  ' + l.text).join('\n')
+    : (data.detail || 'اترفض العرض.');
+});
+document.getElementById('codeview-search').addEventListener('click', async () => {
+  const out = document.getElementById('codeview-output');
+  const q = document.getElementById('codeview-query').value;
+  const [ok, data] = await vaxCodeView(
+    '/v1/codeview/search?q=' + encodeURIComponent(q));
+  out.textContent = ok
+    ? data.summary_ar + '\n' + data.hits.map(
+        h => h.path + ':' + h.line + '  ' + h.text).join('\n')
+    : (data.detail || 'اترفض البحث.');
+});
+document.getElementById('codeview-list').addEventListener('click', async () => {
+  const out = document.getElementById('codeview-output');
+  const [ok, data] = await vaxCodeView('/v1/codeview/files');
+  out.textContent = ok
+    ? data.summary_ar + '\n' + data.files.map(f => f.path).join('\n')
+    : (data.detail || 'اترفضت القائمة.');
+});
+</script>
+
+<details id="training-lab-section" class="card">
+  <summary>جرب في مختبر تدريب</summary>
+  <h2>مختبر تدريب</h2>
+  <p><strong>وضع تدريب:</strong> للتعلم بس، في مختبر تدريب. ده فحص تدريب، في مختبر تدريب، مش فحص حقيقي.</p>
+  <p>القسم الجانبي ده للتعلم فقط. الواجهة الرئيسية والوضع الأساسي للفحص الحقيقي بإذن مكتوب.</p>
+</details>

@@ -1,0 +1,8 @@
+-- Stronger worker queue: priority, attempts, staged progress, retry backoff.
+ALTER TABLE vax_tasks ADD COLUMN IF NOT EXISTS priority INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE vax_tasks ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE vax_tasks ADD COLUMN IF NOT EXISTS progress INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE vax_tasks ADD COLUMN IF NOT EXISTS stage VARCHAR(40) NOT NULL DEFAULT '';
+ALTER TABLE vax_tasks ADD COLUMN IF NOT EXISTS available_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS ix_vax_tasks_queue
+    ON vax_tasks (status, priority DESC, created_at ASC);

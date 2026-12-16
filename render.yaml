@@ -1,0 +1,61 @@
+# Render Blueprint for a trial deployment of VAX.
+# Create it from the Render dashboard (New > Blueprint) pointing at this
+# repository/branch. Secret values are entered in Render, never committed:
+# sync:false means Render prompts for them. See docs/DEPLOY_AR.md.
+services:
+  - type: web
+    name: vax-executor-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /ready
+    envVars:
+      - key: VAX_ENVIRONMENT
+        value: production
+      - key: VAX_DATABASE_URL
+        fromDatabase:
+          name: vax-executor-db
+          property: connectionString
+      - key: VAX_AUTH_SECRET
+        generateValue: true
+      - key: VAX_VAULT_ENCRYPTION_KEY
+        sync: false
+      - key: VAX_SECRET_KEY
+        generateValue: true
+      - key: VAX_AI_PROVIDER
+        value: none
+      - key: VAX_AI_API_KEY
+        sync: false
+      - key: VAX_INTEGRATION_ALLOWED_HOSTS
+        sync: false
+      - key: VAX_APP_BASE_URL
+        sync: false
+
+  - type: worker
+    name: vax-executor-worker
+    runtime: docker
+    dockerfilePath: ./Dockerfile.worker
+    plan: starter
+    envVars:
+      - key: VAX_ENVIRONMENT
+        value: production
+      - key: VAX_DATABASE_URL
+        fromDatabase:
+          name: vax-executor-db
+          property: connectionString
+      - key: VAX_AUTH_SECRET
+        sync: false
+      - key: VAX_VAULT_ENCRYPTION_KEY
+        sync: false
+      - key: VAX_SECRET_KEY
+        sync: false
+      - key: VAX_AI_PROVIDER
+        value: none
+      - key: VAX_AI_API_KEY
+        sync: false
+
+databases:
+  - name: vax-executor-db
+    plan: basic-256mb
+    databaseName: vax
+    user: vax

@@ -1,4 +1,4 @@
-name: NOVA backend tests
+name: VAX backend tests
 
 on:
   push:
@@ -15,4 +15,18 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install --upgrade pip
       - run: pip install -e ".[dev]"
+      - run: python -m compileall -q vax_api nova_api
       - run: pytest -q
+      - name: Validate web JavaScript
+        run: |
+          node --check web/app.js
+          node --check web/service-worker.js
+      - name: Validate deployment manifests
+        run: |
+          python -m json.tool railway.json > /dev/null
+          python -m json.tool railway.worker.json > /dev/null
+          python -m json.tool web/manifest.webmanifest > /dev/null
+      - name: Build API container
+        run: docker build -t vax-api:test .
+      - name: Build background worker container
+        run: docker build -f Dockerfile.worker -t vax-worker:test .

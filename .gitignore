@@ -1,3 +1,12 @@
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
 .env
+*.db
+*.sqlite
+*.sqlite3
+.venv/
+dist/
+build/
+*.egg-info/
