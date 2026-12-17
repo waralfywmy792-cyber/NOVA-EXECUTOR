@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     ai_api_key: str | None = None
     ai_base_url: str = "https://api.openai.com/v1"
     ai_model: str = "gpt-4o-mini"
+    ai_vision_model: str = ""
     auth_secret: str | None = None
     auth_token_minutes: int = 60
     login_max_failures: int = Field(default=5, ge=1, le=100)
@@ -27,7 +28,7 @@ class Settings(BaseSettings):
     integration_allowed_hosts: str = ""
     integration_timeout_seconds: float = Field(default=10.0, gt=0, le=60)
     integration_max_response_bytes: int = Field(default=262144, ge=1024, le=5242880)
-    max_request_bytes: int = Field(default=1048576, ge=16384, le=10485760)
+    max_request_bytes: int = Field(default=4194304, ge=16384, le=10485760)
     browser_max_text_chars: int = Field(default=8000, ge=500, le=50000)
     browser_max_links: int = Field(default=50, ge=1, le=200)
     worker_retry_max_seconds: float = Field(default=300.0, ge=1, le=3600)

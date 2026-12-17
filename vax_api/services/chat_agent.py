@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from vax_api.config import settings
 from vax_api.models import User
-from vax_api.services import lab_company, quickreply, scan_modes, training_labs
+from vax_api.services import chat_systems, lab_company, quickreply, scan_modes, training_labs
 from vax_api.services import vax as vax_svc
 from vax_api.services.memory import normalize_text
 
@@ -175,6 +175,8 @@ def handle_local_turn(db: Session, user: User, text: str) -> dict | None:
                      "- «افحص اسم-الموقع»: فحص سلبي حقيقي للهيدرز، "
                      "بشرط إذن مكتوب مسجل من صاحب الموقع، ومن غير إذن "
                      "هرفض وأطلب الإذن.\n"
+                     "- «شغل الرادار» و«الخصوصية» و«حالة التشفير» و«حالة الخزنة» و«عرض الكود» و«حالة التجربة» و«ذاكرتك» و«الأدوات» و«مهامي» و«إشعاراتي»: كل الأنظمة من الشات.\n"
+                     "- ابعت صورة بالمشبك وهشوفها وأوصفها لك.\n"
                      "- أسئلة عامة وتعليمية وبرمجة وكتابة وترجمة وتنظيم.\n"
                      "قولي تحب نبدأ بإيه؟",
             "action": "capabilities",
@@ -247,6 +249,9 @@ def handle_local_turn(db: Session, user: User, text: str) -> dict | None:
         return {"reply": "\n".join(lines),
                 "action": "training_labs_scan", "mode": "training",
                 "is_real_scan": False, "report": report}
+    system_turn = chat_systems.handle_system_turn(db, user, text)
+    if system_turn is not None:
+        return system_turn
     if _contains(text, _INSPECT_ASK):
         result = vax_svc.run(db, user, command="امسح بالرادار",
                               text=text)

@@ -29,7 +29,7 @@ function addMessage(role, text, extraClass, when) {
   if (role === "assistant") {
     const img = document.createElement("img");
     img.className = "avatar";
-    img.src = "/web/icon.svg?v=9";
+    img.src = "/web/icon.svg?v=10";
     img.alt = "";
     row.appendChild(img);
   }
@@ -286,6 +286,20 @@ $("menu-btn").addEventListener("click", () => {
   sheetItem("افحص مختبر تدريب", "فحص تدريبي آمن مع تقرير", () => {
     closeSheet(); send("افحص مختبر تدريب");
   });
+  [["حالة الأنظمة", "كل الأنظمة السبعة وأوامرها"],
+   ["شغل الرادار", "مسح صحة الخادم والتنبيهات"],
+   ["الخصوصية", "نظام التخفي وتنقيح البيانات"],
+   ["حالة التشفير", "تشفير وفك تشفير من الشات"],
+   ["حالة الخزنة", "مفاتيحك المحفوظة بأمان"],
+   ["عرض الكود", "ملفات المشروع للقراءة فقط"],
+   ["حالة التجربة", "نظام التجربة والعد التنازلي"],
+   ["ذاكرتك", "اللي VAX فاكره عنك"],
+   ["الأدوات", "أدوات VAX المسجلة"],
+   ["مهامي", "مهامك المحفوظة"],
+   ["إشعاراتي", "تنبيهاتك"],
+  ].forEach(([label, small]) => sheetItem(label, small, () => {
+    closeSheet(); send(label);
+  }));
   sheetItem("بتقدر تعمل إيه؟", "قدرات VAX الحالية بصراحة", () => {
     closeSheet(); send("ايه الحاجات اللي بتقدر تعملها دلوقتي؟");
   });
@@ -456,16 +470,107 @@ document.querySelectorAll(".nav-item").forEach((item) => {
   });
 });
 
-/* ---- attach: real text files into the composer, honest limits ---- */
+/* ---- attach: images VAX can see, text files into the composer ---- */
 $("attach-btn").addEventListener("click", () => $("attach-input").click());
+
+function addImageMessage(dataUrl, caption) {
+  const welcome = $("welcome");
+  if (welcome) welcome.remove();
+  const row = document.createElement("div");
+  row.className = "msg user";
+  const bubble = document.createElement("div");
+  bubble.className = "bubble image-bubble";
+  const img = document.createElement("img");
+  img.src = dataUrl;
+  img.alt = "الصورة اللي بعتها";
+  bubble.appendChild(img);
+  if (caption) {
+    const cap = document.createElement("span");
+    cap.textContent = caption;
+    bubble.appendChild(cap);
+  }
+  const meta = document.createElement("span");
+  meta.className = "msg-meta";
+  meta.textContent = clock() + " ✓✓";
+  bubble.appendChild(meta);
+  row.appendChild(bubble);
+  messagesEl.appendChild(row);
+  scrollDown();
+}
+
+/* Compress on the phone first: max 1024px, JPEG, so upload is fast
+   and the server limit is never hit by a camera photo. */
+async function compressImage(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, 1024 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.82);
+}
+
+async function sendImage(file) {
+  if (file.size > 15 * 1024 * 1024) {
+    addMessage("assistant", "الصورة أكبر من 15 ميجا، جرب صورة أصغر.");
+    return;
+  }
+  let dataUrl;
+  try {
+    dataUrl = await compressImage(file);
+  } catch (e) {
+    addMessage("assistant", "معرفتش أفتح الصورة دي على موبايلك، جرب صورة تانية.");
+    return;
+  }
+  const question = inputEl.value.trim();
+  inputEl.value = "";
+  addImageMessage(dataUrl, question);
+  history.push({ role: "user", content: "[صورة] " + (question || "اوصف الصورة دي") });
+  sendBtn.disabled = true;
+  const typing = addMessage("assistant", "VAX بيشوف الصورة…", "typing");
+  try {
+    if (!(await ensureToken())) {
+      typing.remove();
+      addMessage("assistant", "سجل دخولك من النموذج اللي تحت الأول، وبعدها ابعت الصورة.");
+      return;
+    }
+    const body = { image_base64: dataUrl.split(",")[1], question };
+    if (conversationId) body.conversation_id = conversationId;
+    const [res, data] = await api("/v1/chat/image", body);
+    typing.remove();
+    if (res.ok && data.reply) {
+      if (data.conversation_id) {
+        conversationId = data.conversation_id;
+        sessionStorage.setItem("vax_conversation_id", conversationId);
+      }
+      history.push({ role: "assistant", content: data.reply });
+      addMessage("assistant", data.reply);
+    } else {
+      addMessage("assistant",
+        (typeof data.detail === "string" && data.detail) ||
+        "معرفتش أشوف الصورة دلوقتي، جرب تاني.");
+    }
+  } catch (e) {
+    typing.remove();
+    addMessage("assistant", "الرد اتأخر أو الاتصال قطع. ابعت الصورة تاني وهيشوفها.");
+  } finally {
+    sendBtn.disabled = false;
+    inputEl.focus();
+  }
+}
+
 $("attach-input").addEventListener("change", async (event) => {
   const file = event.target.files[0];
   event.target.value = "";
   if (!file) return;
+  if (file.type.startsWith("image/")) {
+    sendImage(file);
+    return;
+  }
   if (file.size > 100 * 1024) {
     addMessage("assistant",
       "الملف «" + file.name + "» أكبر من 100 كيلوبايت، فمقدرش أقراه " +
-      "هنا دلوقتي. ابعت جزء أصغر منه كنص.");
+      "هنا دلوقتي. ابعت جزء أصغر منه كنص، أو ابعت صورة وهشوفها.");
     return;
   }
   try {
@@ -477,7 +582,7 @@ $("attach-input").addEventListener("change", async (event) => {
   } catch (e) {
     addMessage("assistant",
       "معرفتش أقرا الملف «" + file.name + "». اللي بيشتغل دلوقتي " +
-      "ملفات نصية صغيرة بس، والصور لسه مقدرش أشوفها.");
+      "صور وملفات نصية صغيرة.");
   }
 });
 

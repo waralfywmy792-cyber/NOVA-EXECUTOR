@@ -12,6 +12,7 @@ from vax_api.routes.health import router as health_router
 from vax_api.routes.tasks import router as tasks_router
 from vax_api.routes.plans import router as plans_router
 from vax_api.routes.chat import router as chat_router
+from vax_api.routes.chat_image import router as chat_image_router
 from vax_api.routes.auth import router as auth_router
 from vax_api.routes.approvals import router as approvals_router
 from vax_api.routes.vault import router as vault_router
@@ -107,6 +108,7 @@ app.include_router(health_router, tags=["system"])
 app.include_router(tasks_router, prefix="/v1", tags=["tasks"])
 app.include_router(plans_router, prefix="/v1", tags=["planning"])
 app.include_router(chat_router, prefix="/v1", tags=["AI chat"])
+app.include_router(chat_image_router, prefix="/v1", tags=["AI chat"])
 app.include_router(auth_router, prefix="/v1", tags=["authentication"])
 app.include_router(approvals_router, prefix="/v1", tags=["approvals"])
 app.include_router(vault_router, prefix="/v1", tags=["vault"])
