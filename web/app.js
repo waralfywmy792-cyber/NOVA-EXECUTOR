@@ -1,5 +1,8 @@
 "use strict";
-/* VAX chat: one screen. Talk, and scanning runs from the chat itself. */
+/* VAX chat: one screen. Talk, and scanning runs from the chat itself.
+   Bottom nav, search, menu, chips, attach and emoji are all wired to
+   real behaviour: vault and conversations come from the server,
+   settings change this device, nothing is a dead decoration. */
 const $ = (id) => document.getElementById(id);
 const messagesEl = $("messages");
 const inputEl = $("chat-input");
@@ -12,7 +15,13 @@ function scrollDown() {
   messagesEl.scrollTop = messagesEl.scrollHeight;
 }
 
-function addMessage(role, text, extraClass) {
+function clock(date) {
+  const d = date ? new Date(date) : new Date();
+  return d.toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit" });
+}
+$("date-pill").textContent = "اليوم " + clock();
+
+function addMessage(role, text, extraClass, when) {
   const welcome = $("welcome");
   if (welcome) welcome.remove();
   const row = document.createElement("div");
@@ -20,7 +29,7 @@ function addMessage(role, text, extraClass) {
   if (role === "assistant") {
     const img = document.createElement("img");
     img.className = "avatar";
-    img.src = "/web/icon.svg?v=8";
+    img.src = "/web/icon.svg?v=9";
     img.alt = "";
     row.appendChild(img);
   }
@@ -36,7 +45,21 @@ function addMessage(role, text, extraClass) {
       document.createElement("i"));
     bubble.append(label, dots);
   } else {
-    bubble.textContent = text;
+    const body = document.createElement("span");
+    body.textContent = text;
+    const meta = document.createElement("span");
+    meta.className = "msg-meta";
+    const time = document.createElement("span");
+    time.textContent = clock(when);
+    meta.appendChild(time);
+    if (role === "user") {
+      const checks = document.createElement("span");
+      checks.className = "checks";
+      checks.textContent = "✓✓";
+      checks.setAttribute("aria-label", "اتسلمت");
+      meta.appendChild(checks);
+    }
+    bubble.append(body, meta);
   }
   row.appendChild(bubble);
   messagesEl.appendChild(row);
@@ -44,22 +67,22 @@ function addMessage(role, text, extraClass) {
   return row;
 }
 
-async function api(path, body) {
+async function api(path, body, method) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 75000);
   try {
-  const res = await fetch(path, {
-    signal: controller.signal,
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: "Bearer " + token } : {}),
-    },
-    body: JSON.stringify(body),
-  });
-  let data = {};
-  try { data = await res.json(); } catch (e) { /* non-JSON error */ }
-  return [res, data];
+    const res = await fetch(path, {
+      signal: controller.signal,
+      method: method || (body === undefined ? "GET" : "POST"),
+      headers: {
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...(token ? { Authorization: "Bearer " + token } : {}),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    let data = {};
+    try { data = await res.json(); } catch (e) { /* non-JSON error */ }
+    return [res, data];
   } finally { clearTimeout(timer); }
 }
 
@@ -74,9 +97,8 @@ function randomGuest() {
   };
 }
 
-/* Open straight into chat like the phone app: a guest account is made
-   silently on first visit. If registration is closed on the server,
-   the small login form appears instead. */
+/* Open straight into chat: a guest account is made silently on first
+   visit. If registration is closed, the small login form appears. */
 async function ensureToken() {
   if (token) return true;
   const [res, data] = await api("/v1/auth/register", randomGuest());
@@ -169,6 +191,7 @@ $("chat-form").addEventListener("submit", (event) => {
   const text = inputEl.value;
   inputEl.value = "";
   inputEl.style.height = "auto";
+  $("emoji-row").hidden = true;
   send(text);
 });
 
@@ -188,13 +211,297 @@ document.querySelectorAll(".chip").forEach((chip) => {
   chip.addEventListener("click", () => send(chip.dataset.send));
 });
 
-$("clear-chat").addEventListener("click", () => {
+/* ---- sheet shared by menu, vault, groups, settings, search ---- */
+const backdrop = $("sheet-backdrop");
+const sheetBody = $("sheet-body");
+
+function openSheet(title) {
+  $("sheet-title").textContent = title;
+  sheetBody.innerHTML = "";
+  backdrop.hidden = false;
+  return sheetBody;
+}
+function closeSheet() {
+  backdrop.hidden = true;
+  setActiveNav("chat");
+  inputEl.focus();
+}
+$("sheet-close").addEventListener("click", closeSheet);
+backdrop.addEventListener("click", (event) => {
+  if (event.target === backdrop) closeSheet();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !backdrop.hidden) closeSheet();
+});
+
+function sheetText(text) {
+  const p = document.createElement("p");
+  p.textContent = text;
+  sheetBody.appendChild(p);
+  return p;
+}
+function sheetItem(label, small, onClick) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "sheet-item";
+  const span = document.createElement("span");
+  span.textContent = label;
+  if (small) {
+    const sub = document.createElement("small");
+    sub.textContent = small;
+    span.appendChild(sub);
+  }
+  btn.appendChild(span);
+  btn.addEventListener("click", onClick);
+  sheetBody.appendChild(btn);
+  return btn;
+}
+function sheetStat(label, value) {
+  const row = document.createElement("div");
+  row.className = "sheet-stat";
+  const name = document.createElement("span");
+  name.textContent = label;
+  const val = document.createElement("b");
+  val.textContent = value;
+  row.append(name, val);
+  sheetBody.appendChild(row);
+}
+
+function clearChat(announce) {
   history.length = 0;
   conversationId = null;
   sessionStorage.removeItem("vax_conversation_id");
-  messagesEl.innerHTML = "";
-  addMessage("assistant", "مسحت الشات. نبدأ من جديد، كلمني أو قولي «افحص».");
+  messagesEl.querySelectorAll(".msg").forEach((row) => row.remove());
+  if (announce) {
+    addMessage("assistant", "مسحت الشات. نبدأ من جديد، كلمني أو قولي «افحص».");
+  }
+}
+
+/* ---- menu ---- */
+$("menu-btn").addEventListener("click", () => {
+  openSheet("قائمة VAX");
+  sheetItem("افحص النظام", "حالة الأنظمة السبعة من الشات", () => {
+    closeSheet(); send("افحص النظام");
+  });
+  sheetItem("افحص مختبر تدريب", "فحص تدريبي آمن مع تقرير", () => {
+    closeSheet(); send("افحص مختبر تدريب");
+  });
+  sheetItem("بتقدر تعمل إيه؟", "قدرات VAX الحالية بصراحة", () => {
+    closeSheet(); send("ايه الحاجات اللي بتقدر تعملها دلوقتي؟");
+  });
+  sheetItem("محادثة جديدة", "يبدأ محادثة نظيفة من غير ما يمسح القديمة", () => {
+    closeSheet(); clearChat(true);
+  });
+  sheetItem("امسح الشات من الشاشة", "يمسح اللي شايفه هنا بس", () => {
+    closeSheet(); clearChat(true);
+  });
 });
 
+/* ---- search: real server search over this account's chats ---- */
+$("search-btn").addEventListener("click", () => {
+  const bar = $("search-bar");
+  bar.hidden = !bar.hidden;
+  if (!bar.hidden) $("search-input").focus();
+});
+async function runSearch() {
+  const q = $("search-input").value.trim();
+  if (!q) return;
+  openSheet("نتائج البحث عن «" + q + "»");
+  sheetText("بدور في محادثاتك…");
+  if (!(await ensureToken())) {
+    sheetBody.innerHTML = "";
+    sheetText("سجل دخولك الأول عشان أبحث في محادثاتك.");
+    return;
+  }
+  const [res, data] = await api(
+    "/v1/conversations/search?q=" + encodeURIComponent(q));
+  sheetBody.innerHTML = "";
+  if (!res.ok || !Array.isArray(data.hits) || !data.hits.length) {
+    sheetText("ملقيتش حاجة مطابقة في محادثاتك. جرب كلمة تانية.");
+    return;
+  }
+  data.hits.forEach((hit) => {
+    sheetItem(hit.title || "محادثة", hit.snippet || "", () => {
+      loadConversation(hit.conversation_id);
+    });
+  });
+}
+$("search-go").addEventListener("click", runSearch);
+$("search-input").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") runSearch();
+});
+
+async function loadConversation(id) {
+  closeSheet();
+  if (!(await ensureToken())) return;
+  const [res, data] = await api("/v1/conversations/" + id + "/messages");
+  if (!res.ok || !Array.isArray(data)) {
+    addMessage("assistant", "معرفتش أفتح المحادثة دي. جرب تاني.");
+    return;
+  }
+  clearChat(false);
+  conversationId = id;
+  sessionStorage.setItem("vax_conversation_id", id);
+  data.forEach((row) => {
+    if (row.role === "user" || row.role === "assistant") {
+      history.push({ role: row.role, content: row.content });
+      addMessage(row.role, row.content, "", row.created_at);
+    }
+  });
+  if (!data.length) addMessage("assistant", "المحادثة دي فاضية. كلمني ونبدأ.");
+  scrollDown();
+}
+
+/* ---- bottom nav ---- */
+function setActiveNav(name) {
+  document.querySelectorAll(".nav-item").forEach((item) => {
+    item.classList.toggle("active", item.dataset.nav === name);
+  });
+}
+
+async function openVault() {
+  openSheet("الخزنة الآمنة");
+  sheetText("مفاتيحك بتتخزن مشفّرة على الخادم، وقيمها عمرها ما بتظهر " +
+    "في أي رد. دي حالة خزنتك الحقيقية دلوقتي:");
+  if (!(await ensureToken())) {
+    sheetText("سجل دخولك الأول عشان تشوف خزنتك.");
+    return;
+  }
+  const [healthRes, health] = await api("/v1/vault/health");
+  const [listRes, secrets] = await api("/v1/vault/secrets");
+  if (healthRes.ok && health.counts) {
+    sheetStat("الخزنة متظبطة على الخادم",
+      health.vault_configured ? "أيوه" : "لسه");
+    sheetStat("مفاتيح محفوظة", String(health.counts.total || 0));
+    sheetStat("مفاتيح شغالة", String(health.counts.active || 0));
+    sheetStat("محتاجة تدوير قريب",
+      String((health.counts.due_soon || 0) + (health.counts.overdue || 0)));
+  }
+  if (listRes.ok && Array.isArray(secrets) && secrets.length) {
+    secrets.forEach((secret) => {
+      sheetStat((secret.provider || "مفتاح") + " · " + (secret.label || ""),
+        secret.is_active ? "شغال" : "ملغي");
+    });
+  } else if (listRes.ok) {
+    sheetText("لسه مفيش مفاتيح محفوظة في خزنتك.");
+  }
+  sheetItem("إزاي أؤمّن مفاتيحي؟", "اسأل VAX في الشات", () => {
+    closeSheet();
+    send("كيف أؤمّن ملفاتي ومفاتيحي؟ اشرح لي خطوات عملية بسيطة.");
+  });
+}
+
+async function openGroups() {
+  openSheet("المجموعات");
+  sheetText("لسه مفيش مجموعات في VAX، فمش همثّل إنها موجودة. " +
+    "دي محادثاتك الحقيقية المحفوظة، دوس على أي واحدة تفتحها:");
+  if (!(await ensureToken())) {
+    sheetText("سجل دخولك الأول عشان تشوف محادثاتك.");
+    return;
+  }
+  const [res, data] = await api("/v1/conversations?limit=30");
+  if (!res.ok || !Array.isArray(data) || !data.length) {
+    sheetText("لسه مفيش محادثات محفوظة. كلمني وهتظهر هنا.");
+    return;
+  }
+  data.forEach((row) => {
+    const when = row.updated_at ? clock(row.updated_at) : "";
+    const count = row.message_count != null
+      ? row.message_count + " رسالة" : "";
+    sheetItem(row.title || "محادثة",
+      [count, when].filter(Boolean).join(" · "),
+      () => loadConversation(row.id));
+  });
+}
+
+function openSettings() {
+  openSheet("الإعدادات");
+  const big = document.body.classList.contains("big-text");
+  sheetItem(big ? "خط الشات: كبير" : "خط الشات: عادي",
+    "دوس للتبديل، بيتحفظ على موبايلك", () => {
+      const on = document.body.classList.toggle("big-text");
+      localStorage.setItem("vax_big_text", on ? "1" : "");
+      openSettings();
+    });
+  sheetItem("محادثة جديدة", "يبدأ من نظيف من غير مسح القديمة", () => {
+    closeSheet(); clearChat(true);
+  });
+  sheetItem("تسجيل خروج", "يمسح جلسة الموبايل ده ويرجع كضيف", () => {
+    token = "";
+    sessionStorage.removeItem("vax_access_token");
+    clearChat(false);
+    closeSheet();
+    addMessage("assistant", "خرجت من الجلسة. كلمني وهعملك جلسة ضيف جديدة.");
+    ensureToken();
+  });
+  sheetItem("حالة الخادم", "يفحص VAX نفسه ويرد بالتقرير في الشات", () => {
+    closeSheet(); send("افحص النظام");
+  });
+}
+
+document.querySelectorAll(".nav-item").forEach((item) => {
+  item.addEventListener("click", () => {
+    setActiveNav(item.dataset.nav);
+    if (item.dataset.nav === "chat") {
+      backdrop.hidden = true;
+      scrollDown();
+      inputEl.focus();
+    } else if (item.dataset.nav === "vault") {
+      openVault();
+    } else if (item.dataset.nav === "groups") {
+      openGroups();
+    } else if (item.dataset.nav === "settings") {
+      openSettings();
+    }
+  });
+});
+
+/* ---- attach: real text files into the composer, honest limits ---- */
+$("attach-btn").addEventListener("click", () => $("attach-input").click());
+$("attach-input").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (!file) return;
+  if (file.size > 100 * 1024) {
+    addMessage("assistant",
+      "الملف «" + file.name + "» أكبر من 100 كيلوبايت، فمقدرش أقراه " +
+      "هنا دلوقتي. ابعت جزء أصغر منه كنص.");
+    return;
+  }
+  try {
+    const text = await file.text();
+    inputEl.value = "ده محتوى ملف «" + file.name + "»، راجعه وقولي رأيك:\n" +
+      text.slice(0, 3500);
+    inputEl.dispatchEvent(new Event("input"));
+    inputEl.focus();
+  } catch (e) {
+    addMessage("assistant",
+      "معرفتش أقرا الملف «" + file.name + "». اللي بيشتغل دلوقتي " +
+      "ملفات نصية صغيرة بس، والصور لسه مقدرش أشوفها.");
+  }
+});
+
+/* ---- emoji picker ---- */
+const EMOJIS = ["😀", "😂", "🥰", "😎", "🤔", "👍", "🙏", "🔥",
+  "❤️", "✅", "🛡️", "🔐", "🚀", "💪", "👋", "🎉"];
+const emojiRow = $("emoji-row");
+EMOJIS.forEach((emoji) => {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.textContent = emoji;
+  btn.setAttribute("aria-label", emoji);
+  btn.addEventListener("click", () => {
+    inputEl.value += emoji;
+    inputEl.focus();
+  });
+  emojiRow.appendChild(btn);
+});
+$("emoji-btn").addEventListener("click", () => {
+  emojiRow.hidden = !emojiRow.hidden;
+});
+
+if (localStorage.getItem("vax_big_text")) {
+  document.body.classList.add("big-text");
+}
 ensureToken();
 inputEl.focus();

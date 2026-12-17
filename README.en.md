@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="VAX — Talk to it, it replies, and it scans from the chat itself" width="100%">
+  <img src="web/icon.svg" alt="VAX — AI SECURE VAULT" width="180">
 </p>
 
 <h1 align="center">VAX — Talk to it, it replies, and it scans from the chat itself</h1>
@@ -56,18 +56,12 @@
 ## 📱 The interface
 
 <p align="center">
-  <img src="docs/assets/chat-preview.svg" alt="Illustrative design of the VAX chat interface on mobile" width="300">
-  &nbsp;&nbsp;
-  <img src="web/icon.svg" alt="VAX logo — a robot face with glowing red eyes" width="220">
+  <img src="web/icon.svg" alt="VAX blue glass V logo with keyhole" width="220">
 </p>
 
-<p align="center"><i>On the left, an illustrative design of the chat screen; on the right, the VAX logo.</i></p>
+<p align="center"><i>The blue VAX logo — one simple chat screen on mobile.</i></p>
 
 ## 🧩 The seven systems
-
-<p align="center">
-  <img src="docs/assets/systems.svg" alt="Diagram of the seven VAX systems behind one chat screen" width="100%">
-</p>
 
 | System | What it does |
 |---|---|

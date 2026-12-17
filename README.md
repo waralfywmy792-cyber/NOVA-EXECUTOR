@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/banner.svg" alt="VAX — كلّمه، يردّ، ويفحص من الشات نفسه" width="100%">
+  <img src="web/icon.svg" alt="VAX — AI SECURE VAULT" width="180">
 </p>
 
 <h1 align="center">VAX — كلّمه، يردّ، ويفحص من الشات نفسه</h1>
@@ -64,18 +64,12 @@
 ## 📱 شكل الواجهة
 
 <p align="center">
-  <img src="docs/assets/chat-preview.svg" alt="تصميم توضيحي لواجهة شات VAX على الموبايل" width="300">
-  &nbsp;&nbsp;
-  <img src="web/icon.svg" alt="شعار VAX — وش روبوت بعينين حمر متوهجين" width="220">
+  <img src="web/icon.svg" alt="شعار VAX الأزرق — حرف V زجاجي بقفل" width="220">
 </p>
 
-<p align="center"><i>على الشمال تصميم توضيحي لشاشة الشات، وعلى اليمين شعار VAX.</i></p>
+<p align="center"><i>شعار VAX الأزرق — الواجهة شات واحد بسيط على الموبايل.</i></p>
 
 ## 🧩 الأنظمة السبعة
-
-<p align="center">
-  <img src="docs/assets/systems.svg" alt="مخطط أنظمة VAX السبعة ورا شاشة شات واحدة" width="100%">
-</p>
 
 | النظام | بيعمل إيه |
 |---|---|
