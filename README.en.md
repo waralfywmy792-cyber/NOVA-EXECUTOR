@@ -28,7 +28,9 @@
   <a href="#-how-it-works">⚙️ How it works</a> ·
   <a href="#-run-it-yourself">🚀 Run it yourself</a> ·
   <a href="#-project-structure">🗂️ Project structure</a> ·
-  <a href="#-documentation">📚 Documentation</a>
+  <a href="#-documentation">📚 Documentation</a> ·
+  <a href="#-coming-soon">🔜 Coming Soon</a> ·
+  <a href="#️-roadmap">🗺️ Roadmap</a>
 </p>
 
 > [!IMPORTANT]
@@ -145,6 +147,53 @@ VAX
 - 👤 **The human is in control** — dangerous steps need human approval and run exactly once.
 - 🧾 **Audit log** — every sensitive action is recorded, without secret values.
 - 🧪 **Training is separate from real** — training-lab results are clearly labelled as training.
+
+## 🔜 Coming Soon
+
+> [!NOTE]
+> **Still building.** What follows is the direction of upcoming work,
+> not a promise with a date — priorities may change, and every step
+> ships only after it has been tested.
+
+What we are preparing for the next stages:
+
+- 📧 **Real email delivery** — account confirmation and password reset with actual sending once an email provider is connected.
+- ☁️ **Complete production setup** — server, vault, and AI-provider keys in the deployment environment, plus a security review before any public opening.
+- 📱 **A fuller mobile experience** — developing the mobile client and testing it on real devices.
+- 🔌 **Wider integrations, carefully** — new external services only with human approval and clear allowlists.
+- 🌍 **Clearer docs and onboarding** — simpler explanations in Arabic and English for every system and step.
+
+### 📈 Progress status
+
+```text
+Foundation, chat, seven systems  ████████████████████  Working & tested ✅
+Permission-gated scanning        ████████████████████  Working & tested ✅
+Deployment & full configuration  ██████████░░░░░░░░░░  Being prepared  🚧
+Mobile & wider integrations      █████░░░░░░░░░░░░░░░  On the way      🔜
+```
+
+## 🗺️ Roadmap
+
+| Stage | Status | What it includes |
+|---|---|---|
+| **1 — Foundation** | ✅ Done | Accounts, chat, memory, tools, encrypted vault, human approvals |
+| **2 — The seven systems** | ✅ Done | Stealth, Radar, Quick Reply, Encryption, VAX Core, Trial, Code View |
+| **3 — Chat & scanning** | ✅ Done | Simple chat interface, passive scanning from the chat, written permission before any real scan |
+| **4 — Production** | 🚧 In progress | Complete deployment setup, real email, security review before public opening |
+| **5 — Expansion** | 🔜 Next | Fuller mobile, wider integrations with human approval, simpler docs |
+
+No fixed dates: each stage is done when it is tested and truly works,
+not when a particular date arrives.
+
+### ⭐ Follow the project
+
+Want to watch VAX grow?
+
+- ⭐ Hit **Star** to bookmark the project and find it again fast.
+- 👀 Hit **Watch** to get notified when something new lands.
+- 💬 Try the chat and tell us what you think — your feedback shapes what comes next.
+
+**Stay tuned… there is a lot more being built behind this simple chat.** 🤖🔴🟣
 
 ## 📌 At a glance
 
