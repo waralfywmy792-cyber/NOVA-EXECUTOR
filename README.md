@@ -4,6 +4,8 @@
 
 <h1 align="center">VAX — كلّمه، يردّ، ويفحص من الشات نفسه</h1>
 
+<p align="center"><i>VAX — Talk to it, it replies, and it scans from the chat itself</i></p>
+
 <p align="center">
   <b>ذكاء اصطناعي عام بواجهة شات بسيطة</b><br>
   تسأله في أي موضوع فيرد، وتقوله «افحص» فينفّذ الفحص السلبي ويرجع بالتقرير —
@@ -12,6 +14,17 @@
 
 <p align="center">
   <img src="docs/assets/badges.svg" alt="Python 3.11+ · FastAPI · 747 tests passing · Version 0.5.0 · Arabic chat · Permission-gated scan">
+</p>
+
+<p align="center">
+  🚧 <b>قيد الإنشاء · لسه بيتم إنشاؤه</b> 🚧<br>
+  🚧 <b>Under Construction · Work in Progress</b> 🚧<br>
+  <i>المشروع لسه بيتبني، والمزايا والكلام والنشر ممكن يتغيروا.</i><br>
+  <i>This project is still being built. Features, wording, and deployment may change.</i>
+</p>
+
+<p align="center">
+  <a href="README.en.md">🇬🇧 English version (النسخة الإنجليزية)</a>
 </p>
 
 <p align="center">
@@ -152,6 +165,7 @@ VAX
 | **الاختبارات** | 747 اختبار ناجح |
 | **قاعدة البيانات** | SQLite للتطوير · PostgreSQL للإنتاج |
 | **النشر** | Docker · Railway · Render |
+| **الحالة** | 🚧 قيد الإنشاء · Under Construction / Work in Progress |
 
 ---
 
