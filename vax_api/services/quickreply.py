@@ -57,18 +57,14 @@ BUILTIN_INTENTS: dict[str, dict] = {
     "status": {
         "keywords": ("الحاله", "حاله النظام", "عامل ايه", "اخبارك",
                      "status", "health", "how are you", "system status"),
-        "ar": "النظام شغال. افتح قسم الرادار عشان تشوف حالة الخادم "
-              "والمهام والطابور بالتفصيل.",
-        "en": "The system is up. Open the Radar section for server, "
-              "task and queue health in detail.",
+        "ar": "أنا تمام وشغال. قولّي «افحص النظام» وأنا أفحصه لك من الشات على طول.",
+        "en": "I am up and working. Say \"inspect the system\" and I will check it from chat.",
     },
     "help": {
         "keywords": ("مساعده", "ساعدني", "تقدر تعمل ايه", "القدرات",
                      "help", "abilities", "what can you do"),
-        "ar": "أقدر أساعدك في المحادثة والذاكرة والمهام والأدوات "
-              "والوكلاء والتخفي والرادار. اكتب طلبك وأنا أبدأ.",
-        "en": "I can help with chat, memory, tasks, tools, agents, "
-              "stealth and radar. Write your request and I will start.",
+        "ar": "أقدر أجاوب وأشرح وأخطط وأكتب وأترجم، وأفحص من الشات نفسه. اكتب طلبك وأنا أبدأ.",
+        "en": "I can answer, explain, plan, write and translate, and scan from chat. Write your request and I will start.",
     },
     "goodbye": {
         "keywords": ("مع السلامه", "باي", "اشوفك", "goodbye", "bye",

@@ -611,12 +611,12 @@ def test_chat_memory_injection_can_be_disabled(monkeypatch):
     response = client.post("/v1/chat", headers=headers, json={
         "include_memory": False,
         "messages": [{"role": "user", "content": "إيه هدف مشروع VAX؟"}]})
-    assert capture[-1]["system_prompt"] is None
+    assert "هدف صابر" not in capture[-1]["system_prompt"]
     assert response.json()["context"]["memory_included"] is False
     client.post("/v1/chat", headers=headers, json={
         "memory_limit": 0,
         "messages": [{"role": "user", "content": "إيه هدف مشروع VAX؟"}]})
-    assert capture[-1]["system_prompt"] is None
+    assert "هدف صابر" not in capture[-1]["system_prompt"]
 
 def test_chat_summarizes_long_stored_history(monkeypatch):
     from vax_api.models import ChatMessage, Conversation

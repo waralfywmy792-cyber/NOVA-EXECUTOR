@@ -43,6 +43,7 @@ from vax_api.services.dependencies import current_user
 from vax_api.services.llm import (
     AIProviderError,
     AIProviderNotConfigured,
+    DEFAULT_SYSTEM_PROMPT,
     build_context,
     derive_conversation_title,
     derive_title_from_messages,
@@ -60,11 +61,7 @@ STORED_CONTEXT_SCAN = 200
 MEMORY_CONTEXT_MAX_CHARS = 6000
 PREVIEW_CHARS = 140
 _DEFAULT_TITLES = {"", "New conversation", "محادثة جديدة"}
-_SYSTEM_BASE = (
-    "You are VAX BRAIN, a careful assistant. Never claim an external "
-    "action was executed. Ask for human confirmation before purchases, "
-    "payments, deletion, publishing, sending messages, or changing "
-    "permissions. You cannot execute external tools.")
+_SYSTEM_BASE = DEFAULT_SYSTEM_PROMPT
 
 
 def _own_conversation(db: Session, user: User,
@@ -251,7 +248,7 @@ async def chat(payload: ChatRequest, user: User = Depends(current_user),
         db, user, latest.content, include=payload.include_memory,
         limit=payload.memory_limit)
     system_prompt = (_SYSTEM_BASE + "\n\n" + memory_context) \
-        if memory_context else None
+        if memory_context else _SYSTEM_BASE
     local = chat_agent.handle_local_turn(db, user, latest.content)
     if local is not None:
         reply = local["reply"]

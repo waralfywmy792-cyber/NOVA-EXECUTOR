@@ -264,7 +264,13 @@ def handle_local_turn(db: Session, user: User, text: str) -> dict | None:
                      "systems": result["systems"],
                      "duration_ms": result["duration_ms"]},
         }
-    quick = quickreply.quick_reply(db, user, text)
+    # Quick replies are only for tiny standalone turns (a greeting, a
+    # thanks, "كمل"). A real question that merely contains a keyword
+    # like سلام/ساعدني/تمام must reach the AI, not a canned reply.
+    if len(text.split()) <= 3:
+        quick = quickreply.quick_reply(db, user, text)
+    else:
+        quick = {"reply": None, "intent": "unknown"}
     if quick["reply"]:
         return {"reply": quick["reply"], "action": "quick_reply",
                 "intent": quick["intent"]}
