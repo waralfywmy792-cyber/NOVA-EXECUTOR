@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#12060f">
+<meta name="theme-color" content="#020a1f">
 <meta name="description" content="VAX — ذكاء اصطناعي تكلمه ويرد، ويفحص من الشات نفسه بإذن مكتوب.">
 <meta name="color-scheme" content="dark">
 <meta name="mobile-web-app-capable" content="yes">
@@ -16,76 +16,25 @@
 <link rel="stylesheet" href="/web/app.css">
 </head>
 <body>
-<!-- Decorative neural-network backdrop: glowing nodes and links in
-     red and purple, behind the one chat screen. Pure decoration. -->
-<div class="neural-bg" aria-hidden="true">
-  <svg viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid slice">
-    <defs>
-      <linearGradient id="wire" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stop-color="#fb2c4d"/><stop offset="1" stop-color="#a855f7"/>
-      </linearGradient>
-    </defs>
-    <g stroke="url(#wire)" stroke-width="1.6" opacity=".5">
-      <path d="M90 140 260 90 430 190 610 110 800 180 930 90"/>
-      <path d="M60 380 240 300 420 400 600 320 790 410 950 330"/>
-      <path d="M120 640 300 560 480 660 660 570 850 650 960 580"/>
-      <path d="M80 880 270 810 450 900 640 820 830 900 940 830"/>
-      <path d="M90 140 240 300 120 640 80 880"/>
-      <path d="M260 90 420 400 300 560 270 810"/>
-      <path d="M430 190 600 320 480 660 450 900"/>
-      <path d="M610 110 790 410 660 570 640 820"/>
-      <path d="M800 180 950 330 850 650 830 900"/>
-      <path d="M240 300 430 190M600 320 800 180M300 560 480 660"/>
-      <path d="M420 400 660 570M790 410 960 580M120 640 300 560"/>
-    </g>
-    <g fill="#fb7185">
-      <circle cx="90" cy="140" r="7"/><circle cx="430" cy="190" r="9"/>
-      <circle cx="800" cy="180" r="7"/><circle cx="240" cy="300" r="8"/>
-      <circle cx="600" cy="320" r="9"/><circle cx="950" cy="330" r="6"/>
-      <circle cx="300" cy="560" r="8"/><circle cx="660" cy="570" r="9"/>
-      <circle cx="80" cy="880" r="7"/><circle cx="450" cy="900" r="8"/>
-      <circle cx="830" cy="900" r="7"/>
-    </g>
-    <g fill="#c084fc">
-      <circle cx="260" cy="90" r="6"/><circle cx="610" cy="110" r="8"/>
-      <circle cx="930" cy="90" r="6"/><circle cx="60" cy="380" r="6"/>
-      <circle cx="420" cy="400" r="8"/><circle cx="790" cy="410" r="7"/>
-      <circle cx="120" cy="640" r="7"/><circle cx="480" cy="660" r="9"/>
-      <circle cx="850" cy="650" r="7"/><circle cx="270" cy="810" r="6"/>
-      <circle cx="640" cy="820" r="8"/><circle cx="940" cy="830" r="6"/>
-    </g>
-  </svg>
-  <span class="orb orb-red"></span>
-  <span class="orb orb-purple"></span>
-  <span class="orb orb-pink"></span>
-</div>
-
 <main class="chat-shell" aria-label="شات VAX">
   <header class="chat-header">
-    <span class="logo-wrap">
-      <img class="logo" src="/web/icon.svg" alt="شعار VAX" width="50" height="50">
-      <span class="online-dot" aria-hidden="true"></span>
-    </span>
+    <button id="clear-chat" class="clear-chat" type="button">امسح الشات</button>
     <div class="brand">
+      <img class="logo" src="/web/icon.svg" alt="شعار VAX" width="72" height="72">
       <b>VAX</b>
+      <span class="vault">AI SECURE VAULT</span>
       <span>كلّمه، يردّ، ويفحص من الشات نفسه</span>
     </div>
-    <button id="clear-chat" class="clear-chat" type="button">امسح الشات</button>
+    <span class="header-spacer" aria-hidden="true"></span>
   </header>
 
   <section id="messages" class="messages" aria-live="polite" aria-label="رسائل الشات">
     <div class="welcome" id="welcome">
-      <span class="welcome-halo" aria-hidden="true"></span>
-      <img class="welcome-logo" src="/web/icon.svg" alt="" width="128" height="128">
-      <p class="status-pill"><span class="pulse-dot" aria-hidden="true"></span>
-        شغال دلوقتي وجاهز يكلمك</p>
-      <h1>أهلاً يا صابر، أنا <span class="grad">VAX</span></h1>
+      <img class="welcome-logo" src="/web/icon.svg" alt="" width="96" height="96">
+      <h1>أهلاً يا صابر، أنا VAX</h1>
       <p>كلمني في أي موضوع وهرد عليك. ولما تقولي «افحص» هنفذ الفحص
          من الشات نفسه وأرد بالتقرير. فحص موقع حقيقي لازم إذن مكتوب
          مسجل الأول، ومن غير إذن هرفض.</p>
-      <p class="welcome-tagline">سبع أنظمة شغالة ورا شاشة واحدة بسيطة:
-         تخفي، رادار، رد سريع، تشفير، تجربة، عرض كود — وكلها
-         بتظهر بس لما تطلبها.</p>
       <div class="chips">
         <button type="button" class="chip" data-send="افحص النظام">افحص النظام</button>
         <button type="button" class="chip" data-send="افحص مختبر تدريب">افحص مختبر تدريب</button>
