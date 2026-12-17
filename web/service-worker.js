@@ -1,4 +1,4 @@
-const CACHE_NAME = "vax-shell-v6";
+const CACHE_NAME = "vax-shell-v7";
 const SHELL = ["/", "/web/app.css", "/web/app.js", "/web/icon.svg", "/manifest.webmanifest"];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(SHELL)));
@@ -31,17 +31,18 @@ self.addEventListener("fetch", event => {
     return;
   }
   if (SHELL.includes(url.pathname)) {
-    // Stale-while-revalidate for shell assets: instant start from
-    // cache, refreshed in the background for the next visit.
-    event.respondWith(caches.match(request).then(cached => {
-      const refresh = fetch(request).then(response => {
-        if (response.ok) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
-        }
-        return response;
-      }).catch(() => cached);
-      return cached || refresh;
-    }));
+    // Network first for shell assets too, so a new design/logo reaches
+    // phones immediately after a deploy; cache is only the offline
+    // fallback when the network fails.
+    event.respondWith(
+      fetch(request)
+        .then(response => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then(cache => cache.put(url.pathname, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(url.pathname)));
   }
 });

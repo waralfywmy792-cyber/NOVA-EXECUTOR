@@ -20,7 +20,7 @@ function addMessage(role, text, extraClass) {
   if (role === "assistant") {
     const img = document.createElement("img");
     img.className = "avatar";
-    img.src = "/web/icon.svg";
+    img.src = "/web/icon.svg?v=7";
     img.alt = "";
     row.appendChild(img);
   }

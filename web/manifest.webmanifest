@@ -16,7 +16,7 @@
         {
             "purpose": "any maskable",
             "sizes": "any",
-            "src": "/web/icon.svg",
+            "src": "/web/icon.svg?v=7",
             "type": "image/svg+xml"
         }
     ],
@@ -33,7 +33,7 @@
             "icons": [
                 {
                     "sizes": "any",
-                    "src": "/web/icon.svg",
+                    "src": "/web/icon.svg?v=7",
                     "type": "image/svg+xml"
                 }
             ],

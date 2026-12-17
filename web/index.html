@@ -11,16 +11,16 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="VAX">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/web/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/web/icon.svg?v=7" type="image/svg+xml">
 <title>VAX — كلّمه، يردّ، ويفحص من الشات</title>
-<link rel="stylesheet" href="/web/app.css">
+<link rel="stylesheet" href="/web/app.css?v=7">
 </head>
 <body>
 <main class="chat-shell" aria-label="شات VAX">
   <header class="chat-header">
     <button id="clear-chat" class="clear-chat" type="button">امسح الشات</button>
     <div class="brand">
-      <img class="logo" src="/web/icon.svg" alt="شعار VAX" width="72" height="72">
+      <img class="logo" src="/web/icon.svg?v=7" alt="شعار VAX" width="72" height="72">
       <b>VAX</b>
       <span class="vault">AI SECURE VAULT</span>
       <span>كلّمه، يردّ، ويفحص من الشات نفسه</span>
@@ -30,7 +30,7 @@
 
   <section id="messages" class="messages" aria-live="polite" aria-label="رسائل الشات">
     <div class="welcome" id="welcome">
-      <img class="welcome-logo" src="/web/icon.svg" alt="" width="96" height="96">
+      <img class="welcome-logo" src="/web/icon.svg?v=7" alt="" width="96" height="96">
       <h1>أهلاً يا صابر، أنا VAX</h1>
       <p>كلمني في أي موضوع وهرد عليك. ولما تقولي «افحص» هنفذ الفحص
          من الشات نفسه وأرد بالتقرير. فحص موقع حقيقي لازم إذن مكتوب
@@ -64,7 +64,7 @@
     <button id="chat-send" type="submit">ابعت</button>
   </form>
 </main>
-<script src="/web/app.js"></script>
+<script src="/web/app.js?v=7"></script>
 <script>
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/service-worker.js").catch(() => {});
