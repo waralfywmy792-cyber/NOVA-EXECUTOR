@@ -20,7 +20,7 @@ function addMessage(role, text, extraClass) {
   if (role === "assistant") {
     const img = document.createElement("img");
     img.className = "avatar";
-    img.src = "/web/icon.svg?v=7";
+    img.src = "/web/icon.svg?v=8";
     img.alt = "";
     row.appendChild(img);
   }
@@ -45,7 +45,11 @@ function addMessage(role, text, extraClass) {
 }
 
 async function api(path, body) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 75000);
+  try {
   const res = await fetch(path, {
+    signal: controller.signal,
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -56,6 +60,7 @@ async function api(path, body) {
   let data = {};
   try { data = await res.json(); } catch (e) { /* non-JSON error */ }
   return [res, data];
+  } finally { clearTimeout(timer); }
 }
 
 function randomGuest() {
@@ -152,7 +157,7 @@ async function send(text) {
     }
   } catch (e) {
     typing.remove();
-    addMessage("assistant", "مشكلة اتصال، الرد موصلش. جرب تاني.");
+    addMessage("assistant", "الرد اتأخر أو الاتصال قطع، فموصلش. دوس ابعت تاني وهيرد.");
   } finally {
     sendBtn.disabled = false;
     inputEl.focus();

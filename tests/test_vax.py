@@ -177,3 +177,30 @@ def test_env_file_is_gitignored_and_example_has_no_values():
     for line in (root / ".env.example").read_text().splitlines():
         if line.startswith("VAX_SECRET_KEY="):
             assert line == "VAX_SECRET_KEY="
+
+def test_big_model_rate_limit_falls_back_to_small_model(monkeypatch):
+    import asyncio
+    import httpx
+    from vax_api.services.llm import generate_reply
+    seen = []
+    class Resp:
+        def __init__(self, code): self.status_code, self.headers = code, {}
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise httpx.HTTPStatusError("x", request=httpx.Request("POST", "https://p.example"), response=httpx.Response(self.status_code, headers={}))
+        def json(self): return {"choices": [{"message": {"content": "رد البديل"}}]}
+    class Client:
+        def __init__(self, *a, **k): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def post(self, url, headers, json):
+            seen.append(json["model"])
+            return Resp(429 if len(seen) == 1 else 200)
+    monkeypatch.setattr(settings, "ai_provider", "openai_compatible")
+    monkeypatch.setattr(settings, "ai_api_key", "test-key")
+    monkeypatch.setattr(settings, "ai_base_url", "https://provider.example/v1")
+    monkeypatch.setattr(settings, "ai_model", "openai/gpt-oss-120b")
+    monkeypatch.setattr("vax_api.services.llm.httpx.AsyncClient", Client)
+    reply = asyncio.run(generate_reply([{"role": "user", "content": "سلام"}]))
+    assert reply == "رد البديل"
+    assert seen == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]

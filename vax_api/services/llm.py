@@ -477,45 +477,45 @@ async def generate_reply(messages: list[dict[str, str]],
     except ValueError as exc:
         raise AIProviderBadRequestError(str(exc), category="bad_request") from exc
     prompt = (system_prompt or DEFAULT_SYSTEM_PROMPT).strip()
-    body: dict = {"model": (model or settings.ai_model).strip(),
-                  "messages": [{"role": "system", "content": prompt}, *history],
-                  "temperature": float(temperature)}
-    if max_tokens is not None:
-        body["max_tokens"] = int(max_tokens)
+    primary = (model or settings.ai_model).strip()
+    # Groq free tier: if the big model is rate-limited/times out/empty,
+    # fall back once to the smaller sibling instead of going silent.
+    models = [primary] + (["openai/gpt-oss-20b"] if primary.endswith("gpt-oss-120b") else [])
     endpoint = _endpoint()
-    try:
-        async with httpx.AsyncClient(
-                timeout=httpx.Timeout(float(timeout_seconds),
-                                      connect=min(10.0, float(timeout_seconds)))
-        ) as client:
-            response = await client.post(
-                endpoint, headers={"Authorization": f"Bearer {credential}"},
-                json=body)
-            response.raise_for_status()
-            try:
-                payload = response.json()
-            except ValueError as exc:
-                raise AIProviderResponseError(
-                    "The AI provider returned invalid JSON.",
-                    category="malformed_response") from exc
-            return _extract_reply(payload)
-    except AIProviderError:
-        raise
-    except httpx.HTTPStatusError as exc:
-        raise provider_error_for_status(exc.response.status_code,
-                                        exc.response.headers) from exc
-    except httpx.TimeoutException as exc:
-        raise AIProviderTimeoutError(
-            "The AI provider request timed out; try again.",
-            category="timeout", retryable=True) from exc
-    except httpx.ConnectError as exc:
-        raise AIProviderUnavailableError(
-            "Could not connect to the AI provider.",
-            category="unavailable", retryable=True) from exc
-    except httpx.HTTPError as exc:
-        raise AIProviderUnavailableError(
-            "Could not complete the AI provider request.",
-            category="unavailable", retryable=True) from exc
+    for index, chosen in enumerate(models):
+        body: dict = {"model": chosen, "temperature": float(temperature),
+                      "messages": [{"role": "system", "content": prompt}, *history]}
+        if max_tokens is not None:
+            body["max_tokens"] = int(max_tokens)
+        try:
+            timeout = httpx.Timeout(float(timeout_seconds), connect=min(10.0, float(timeout_seconds)))
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                response = await client.post(endpoint, json=body,
+                    headers={"Authorization": f"Bearer {credential}"})
+                response.raise_for_status()
+                try:
+                    return _extract_reply(response.json())
+                except ValueError as exc:
+                    raise AIProviderResponseError("The AI provider returned "
+                        "invalid JSON.", category="malformed_response") from exc
+        except AIProviderError as exc:
+            if index + 1 < len(models) and (exc.retryable or exc.category in {"empty_response", "quota", "model_not_found"}):
+                continue
+            raise
+        except httpx.HTTPStatusError as exc:
+            error = provider_error_for_status(exc.response.status_code, exc.response.headers)
+            if index + 1 < len(models) and (error.retryable or error.category in {"quota", "model_not_found"}):
+                continue
+            raise error from exc
+        except httpx.TimeoutException as exc:
+            if index + 1 < len(models):
+                continue
+            raise AIProviderTimeoutError("The AI provider request timed out; try again.", category="timeout", retryable=True) from exc
+        except httpx.HTTPError as exc:
+            if index + 1 < len(models):
+                continue
+            raise AIProviderUnavailableError("Could not complete the AI provider request.", category="unavailable", retryable=True) from exc
+    raise AIProviderUnavailableError("AI provider unavailable.", retryable=True)
 
 import difflib
 import re
