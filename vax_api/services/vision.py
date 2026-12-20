@@ -21,10 +21,12 @@ from vax_api.services.llm import (
 MAX_IMAGE_BYTES = 3 * 1024 * 1024
 # Groq vision-capable models, best first; tried in order on
 # model-not-found / quota so a free-tier limit never means silence.
+# The Llama vision models were retired on Groq free/developer tiers
+# (2026-07); qwen3.8-27b is Groq's current multimodal model.
 _GROQ_VISION_MODELS = (
+    "qwen/qwen3.8-27b",
     "meta-llama/llama-4-scout-17b-16e-instruct",
     "meta-llama/llama-4-maverick-17b-128e-instruct",
-    "llama-3.2-11b-vision-preview",
 )
 _MAGIC = (
     (b"\xff\xd8\xff", "image/jpeg"),
