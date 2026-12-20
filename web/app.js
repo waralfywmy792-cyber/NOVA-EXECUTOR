@@ -610,3 +610,22 @@ if (localStorage.getItem("vax_big_text")) {
 }
 ensureToken();
 inputEl.focus();
+
+/* VAX-NEW-LOOK v12 — live status bar */
+(() => {
+  const dot = document.getElementById("status-dot");
+  const text = document.getElementById("status-text");
+  const clock = document.getElementById("status-clock");
+  if (!dot || !text) return;
+  const tick = () => { if (clock) clock.textContent = new Date().toLocaleTimeString("ar-EG", {hour:"2-digit",minute:"2-digit"}); };
+  tick(); setInterval(tick, 30000);
+  const check = async () => {
+    try {
+      const r = await fetch("/health", {cache:"no-store"});
+      const d = await r.json();
+      dot.classList.toggle("ok", d.status === "ok");
+      text.textContent = d.status === "ok" ? `السيرفر شغال · v${d.version}` : "السيرفر مش جاهز";
+    } catch { dot.classList.remove("ok"); text.textContent = "مفيش اتصال بالسيرفر"; }
+  };
+  check(); setInterval(check, 30000);
+})();

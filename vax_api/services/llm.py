@@ -139,17 +139,16 @@ def provider_error_for_status(status_code: int, headers=None) -> AIProviderError
             retry_after = parse_retry_after(headers.get("Retry-After"))
         except AttributeError:
             retry_after = None
-    hints = {"auth": "the provider rejected the configured credential",
-             "rate_limit": "the provider rate limit was reached",
-             "quota": "the provider account quota or billing limit was reached",
-             "model_not_found": "the configured model was not found",
-             "request_too_large": "the request was too large for the provider",
-             "timeout": "the provider timed out",
-             "unavailable": "the provider is temporarily unavailable",
-             "bad_request": "the provider rejected the request"}
-    hint = hints.get(category, "the provider request failed")
-    return error_type(f"AI provider request failed with HTTP {status_code}: "
-                      f"{hint}.", category=category, retryable=retryable,
+    hints = {"auth": "المفتاح اترفض، راجع إعدادات الذكاء",
+             "rate_limit": "وصلنا لحد الاستخدام دلوقتي، استنى شوية وجرب تاني",
+             "quota": "حصة الاستخدام خلصت دلوقتي، جرب بعد شوية",
+             "model_not_found": "الموديل المطلوب مش متاح دلوقتي",
+             "request_too_large": "الطلب كبير أوي، صغّر الصورة أو الرسالة وجرب تاني",
+             "timeout": "الرد اتأخر، دوس ابعت تاني وهيرد",
+             "unavailable": "خدمة الذكاء مش متاحة دلوقتي، جرب بعد شوية",
+             "bad_request": "الطلب اترفض، جرب صورة أو رسالة تانية"}
+    hint = hints.get(category, "حصلت مشكلة، جرب تاني")
+    return error_type(f"معلش، {hint}.", category=category, retryable=retryable,
                       status_code=status_code, retry_after=retry_after)
 
 _SENSITIVE_PATTERNS = (
@@ -402,7 +401,7 @@ def derive_title_from_messages(messages: list[dict], *, max_length: int = 60) ->
 
 def _extract_reply(payload: dict) -> str:
     if not isinstance(payload, dict):
-        raise AIProviderResponseError("The AI provider returned an unsupported response.")
+        raise AIProviderResponseError("معلش، الرد وصل بصيغة مش مفهومة، جرب تاني.")
     if isinstance(payload.get("output_text"), str) and payload["output_text"].strip():
         return payload["output_text"].strip()
     error = payload.get("error")
@@ -410,23 +409,23 @@ def _extract_reply(payload: dict) -> str:
         code = str(error.get("code") or error.get("type") or "") if isinstance(error, dict) else ""
         if "rate" in code:
             raise AIProviderRateLimitError(
-                "AI provider request failed: rate limit reached.",
+                "معلش، وصلنا لحد الاستخدام دلوقتي، استنى شوية وجرب تاني.",
                 category="rate_limit", retryable=True)
         if "auth" in code or "key" in code:
             raise AIProviderAuthError(
-                "AI provider request failed: credential rejected.",
+                "معلش، المفتاح اترفض، راجع إعدادات الذكاء.",
                 category="auth")
-        raise AIProviderResponseError("The AI provider returned an error response.")
+        raise AIProviderResponseError("معلش، حصلت مشكلة في الرد، جرب تاني.")
     try:
         choice = payload["choices"][0]
         message = choice["message"]
     except (KeyError, IndexError, TypeError) as exc:
-        raise AIProviderResponseError("The AI provider returned an unsupported response.") from exc
+        raise AIProviderResponseError("معلش، الرد وصل بصيغة مش مفهومة، جرب تاني.") from exc
     if not isinstance(message, dict):
-        raise AIProviderResponseError("The AI provider returned an unsupported response.")
+        raise AIProviderResponseError("معلش، الرد وصل بصيغة مش مفهومة، جرب تاني.")
     refusal = message.get("refusal")
     if isinstance(refusal, str) and refusal.strip():
-        raise AIProviderResponseError("The AI provider refused to answer this request.",
+        raise AIProviderResponseError("معلش، مقدرش أجاوب على الطلب ده.",
                                       category="refusal")
     content = message.get("content")
     if isinstance(content, list):
@@ -446,9 +445,9 @@ def _extract_reply(payload: dict) -> str:
         finish = str(choice.get("finish_reason") or "") \
             if isinstance(choice, dict) else ""
         if finish == "content_filter":
-            raise AIProviderResponseError("The AI provider filtered this response.",
+            raise AIProviderResponseError("معلش، الرد اتحجب، جرب صياغة تانية.",
                                           category="content_filter")
-        raise AIProviderResponseError("The AI provider returned an empty response.",
+        raise AIProviderResponseError("معلش، الرد وصل فاضي، دوس ابعت تاني.",
                                       category="empty_response")
     return content.strip()
 
@@ -461,11 +460,11 @@ async def generate_reply(messages: list[dict[str, str]],
                          timeout_seconds: float = 45.0) -> str:
     if (settings.ai_provider or "").strip().casefold() not in SUPPORTED_PROVIDERS:
         raise AIProviderNotConfigured(
-            "Configure VAX_AI_PROVIDER=openai or openai_compatible.")
+            "الذكاء لسه مش متفعل على الخادم.")
     credential = (api_key or settings.ai_api_key or "").strip()
     if not credential:
         raise AIProviderNotConfigured(
-            "No AI provider key is configured for this account or server.")
+            "مفتاح الذكاء لسه مش متسجل، فعّله الأول.")
     if not 0.0 <= float(temperature) <= 2.0:
         raise ValueError("temperature must be between 0 and 2")
     if max_tokens is not None and not 1 <= int(max_tokens) <= 32_000:
@@ -496,8 +495,7 @@ async def generate_reply(messages: list[dict[str, str]],
                 try:
                     return _extract_reply(response.json())
                 except ValueError as exc:
-                    raise AIProviderResponseError("The AI provider returned "
-                        "invalid JSON.", category="malformed_response") from exc
+                    raise AIProviderResponseError("معلش، الرد وصل بايظ، جرب تاني.", category="malformed_response") from exc
         except AIProviderError as exc:
             if index + 1 < len(models) and (exc.retryable or exc.category in {"empty_response", "quota", "model_not_found"}):
                 continue
@@ -510,12 +508,12 @@ async def generate_reply(messages: list[dict[str, str]],
         except httpx.TimeoutException as exc:
             if index + 1 < len(models):
                 continue
-            raise AIProviderTimeoutError("The AI provider request timed out; try again.", category="timeout", retryable=True) from exc
+            raise AIProviderTimeoutError("الرد اتأخر أو الاتصال قطع، دوس ابعت تاني وهيرد.", category="timeout", retryable=True) from exc
         except httpx.HTTPError as exc:
             if index + 1 < len(models):
                 continue
-            raise AIProviderUnavailableError("Could not complete the AI provider request.", category="unavailable", retryable=True) from exc
-    raise AIProviderUnavailableError("AI provider unavailable.", retryable=True)
+            raise AIProviderUnavailableError("معلش، الاتصال بخدمة الذكاء قطع، جرب تاني.", category="unavailable", retryable=True) from exc
+    raise AIProviderUnavailableError("خدمة الذكاء مش متاحة دلوقتي، جرب بعد شوية.", retryable=True)
 
 import difflib
 import re

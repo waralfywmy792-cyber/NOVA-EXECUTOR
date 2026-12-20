@@ -79,6 +79,12 @@ def test_decode_image_validates_magic_and_size():
         vision.decode_image("!!!not-base64!!!")
 
 
+def test_provider_errors_are_friendly_arabic():
+    from vax_api.services.llm import provider_error_for_status
+    message = str(provider_error_for_status(400))
+    assert "معلش" in message and "HTTP" not in message
+
+
 def test_image_endpoint_describes_and_stores_text_only(monkeypatch):
     async def stub_describe(data, mime, question="", api_key=None):
         assert mime == "image/png"

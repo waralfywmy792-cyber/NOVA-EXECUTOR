@@ -76,11 +76,11 @@ async def describe_image(data: bytes, mime: str, question: str = "",
     if (settings.ai_provider or "").strip().casefold() \
             not in SUPPORTED_PROVIDERS:
         raise AIProviderNotConfigured(
-            "Configure VAX_AI_PROVIDER=openai or openai_compatible.")
+            "الذكاء لسه مش متفعل على الخادم.")
     credential = (api_key or settings.ai_api_key or "").strip()
     if not credential:
         raise AIProviderNotConfigured(
-            "No AI provider key is configured for this account or server.")
+            "مفتاح الذكاء لسه مش متسجل، فعّله الأول.")
     prompt = (question or "").strip() or \
         "اوصف الصورة دي بالتفصيل: إيه اللي فيها، الألوان، وأي كلام مكتوب فيها."
     encoded = base64.b64encode(data).decode()
@@ -99,7 +99,7 @@ async def describe_image(data: bytes, mime: str, question: str = "",
     last_error: Exception | None = None
     for index, model in enumerate(models):
         body = {"model": model, "temperature": 0.3, "messages": messages,
-                "max_tokens": 1024}
+                "max_completion_tokens": 1024}
         try:
             timeout = httpx.Timeout(60.0, connect=10.0)
             async with httpx.AsyncClient(timeout=timeout) as client:
@@ -125,8 +125,8 @@ async def describe_image(data: bytes, mime: str, question: str = "",
             if isinstance(exc, AIProviderError):
                 raise
             raise AIProviderUnavailableError(
-                "Could not complete the vision request.",
+                "معلش، مقدرتش أشوف الصورة دلوقتي، جرب تبعتها تاني.",
                 category="unavailable", retryable=True) from exc
     raise AIProviderUnavailableError(
-        f"Vision models unavailable: {last_error}",
+        "معلش، موديلات الصور مش متاحة دلوقتي، جرب بعد شوية.",
         category="unavailable", retryable=True)
