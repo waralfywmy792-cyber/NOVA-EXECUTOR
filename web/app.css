@@ -341,14 +341,14 @@ body.big-text .bubble { font-size: 18.5px; }
 }
 .image-bubble img { display: block; max-width: 240px; width: 100%; border-radius: 14px; margin-bottom: 6px; }
 
-/* VAX-NEW-LOOK v12 — glass navy/blue, hero, status, SAB panel */
+/* VAX-NEW-LOOK v13 — glass navy/blue, hero, status, SAB panel */
 body{background:radial-gradient(900px 500px at 80% -10%,rgba(37,99,235,.35),transparent 60%),radial-gradient(700px 420px at 10% 110%,rgba(14,165,233,.22),transparent 60%),#020a1f}
 .chat-header{backdrop-filter:blur(14px);background:rgba(3,12,36,.72);border-bottom:1px solid rgba(96,165,250,.25)}
 .logo,.welcome-logo{filter:drop-shadow(0 0 18px rgba(59,130,246,.75))}
 .status-bar{display:flex;gap:8px;align-items:center;justify-content:center;margin:10px auto;padding:8px 14px;border-radius:999px;background:rgba(15,35,80,.55);border:1px solid rgba(96,165,250,.35);color:#bfdbfe;font-size:13px;width:fit-content;max-width:94%}
 .status-dot{width:9px;height:9px;border-radius:50%;background:#f59e0b;box-shadow:0 0 10px #f59e0b}
 .status-dot.ok{background:#22c55e;box-shadow:0 0 12px #22c55e}
-.hero{position:relative;overflow:hidden;border-radius:26px;padding:28px 20px;margin:14px;background:linear-gradient(160deg,rgba(30,64,175,.45),rgba(2,10,31,.85));border:1px solid rgba(96,165,250,.4);text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.45)}
+.hero{position:relative;overflow:hidden;border-radius:26px;padding:28px 20px;margin:14px auto;flex:0 0 auto;height:auto;min-height:min-content;background:linear-gradient(160deg,rgba(30,64,175,.45),rgba(2,10,31,.85));border:1px solid rgba(96,165,250,.4);text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.45)}
 .hero-glow{position:absolute;inset:-40% -20% auto;height:220px;background:radial-gradient(closest-side,rgba(59,130,246,.55),transparent);pointer-events:none}
 .hero-kicker{letter-spacing:3px;color:#93c5fd;font-size:12px;margin:8px 0 0}
 .hero h1{color:#eff6ff;margin:8px 0}
@@ -356,7 +356,7 @@ body{background:radial-gradient(900px 500px at 80% -10%,rgba(37,99,235,.35),tran
 .hero-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:14px}
 .hero-btn{border:0;border-radius:999px;padding:11px 20px;background:linear-gradient(135deg,#2563eb,#0ea5e9);color:#fff;font-weight:700;cursor:pointer;box-shadow:0 8px 24px rgba(37,99,235,.5)}
 .hero-btn.ghost{background:rgba(15,35,80,.6);border:1px solid rgba(96,165,250,.5);color:#bfdbfe;box-shadow:none}
-.sab-panel{margin:6px 14px 14px;padding:16px;border-radius:22px;background:rgba(8,25,60,.55);border:1px solid rgba(96,165,250,.3);backdrop-filter:blur(10px)}
+.sab-panel{margin:6px 14px 14px;flex:0 0 auto;height:auto;min-height:min-content;padding:16px;border-radius:22px;background:rgba(8,25,60,.55);border:1px solid rgba(96,165,250,.3);backdrop-filter:blur(10px)}
 .sab-panel h2{color:#eff6ff;font-size:17px;margin:0 0 12px}
 .sab-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:10px}
 .sab-card{padding:12px;border-radius:16px;background:rgba(30,64,175,.28);border:1px solid rgba(147,197,253,.28);display:flex;flex-direction:column;gap:4px}
