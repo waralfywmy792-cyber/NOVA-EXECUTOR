@@ -11,9 +11,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="VAX">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/web/icon.svg?v=19" type="image/svg+xml">
+<link rel="icon" href="/web/icon.svg?v=20" type="image/svg+xml">
 <title>VAX — كلّمه، يردّ، ويفحص من الشات</title>
-<link rel="stylesheet" href="/web/app.css?v=19">
+<link rel="stylesheet" href="/web/app.css?v=20">
 </head>
 <body>
 <main class="chat-shell" aria-label="شات VAX">
@@ -25,7 +25,7 @@
       <span class="header-avatar" aria-hidden="true">✦</span>
       <div class="header-title">
         <b>مساعد ذكاء اصطناعي</b>
-        <span class="online"><i></i>متصل الآن</span>
+        <span class="online"><i></i><span id="termux-status">متصل الآن</span></span>
       </div>
       <div class="header-actions">
         <button id="menu-btn" class="circle-btn" type="button"
@@ -136,14 +136,14 @@
     </section>
   </div>
 </main>
-<script src="/web/app.js?v=19"></script>
+<script src="/web/app.js?v=20"></script>
 <script>
 if ("serviceWorker" in navigator) {
   let reloaded = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (reloaded) return; reloaded = true; location.reload();
   });
-  navigator.serviceWorker.register("/service-worker.js?v=19", {updateViaCache: "none"})
+  navigator.serviceWorker.register("/service-worker.js?v=20", {updateViaCache: "none"})
     .then(reg => reg.update()).catch(() => {});
 }
 </script>

@@ -33,6 +33,7 @@ from vax_api.routes.vax import router as vax_router
 from vax_api.routes.trial import router as trial_router
 from vax_api.routes.codeview import router as codeview_router
 from vax_api.routes.scan_modes import router as scan_modes_router
+from vax_api.routes.termux import router as termux_router
 from vax_api.services.metrics import record_request
 
 @asynccontextmanager
@@ -129,6 +130,7 @@ app.include_router(vax_router, prefix="/v1", tags=["vax"])
 app.include_router(trial_router, prefix="/v1", tags=["trial"])
 app.include_router(codeview_router, prefix="/v1", tags=["codeview"])
 app.include_router(scan_modes_router, prefix="/v1", tags=["scan modes"])
+app.include_router(termux_router, prefix="/v1", tags=["termux"])
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 app.mount("/web", StaticFiles(directory=WEB_DIR), name="web")

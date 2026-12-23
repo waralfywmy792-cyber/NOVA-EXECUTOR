@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from vax_api.config import settings
 from vax_api.models import User
-from vax_api.services import chat_systems, lab_company, quickreply, scan_modes, training_labs
+from vax_api.services import chat_systems, lab_company, quickreply, scan_modes, termux_bridge, training_labs
 from vax_api.services import vax as vax_svc
 from vax_api.services.memory import normalize_text
 
@@ -155,8 +155,46 @@ def _real_site_scan_turn(db: Session, user: User, target: str, *,
             "is_real_scan": True, "report": result}
 
 
+def _termux_turn(db: Session, user: User, text: str) -> dict | None:
+    """Termux bridge commands from chat; None = not a Termux turn."""
+    if "ترمكس" not in text and "termux" not in text.casefold():
+        return None
+    if _contains(text, ("اربط ترمكس", "ربط ترمكس", "pair termux")):
+        made = termux_bridge.create_pairing(db, user)
+        return {"reply": "كود ربط Termux بتاعك (صالح 15 دقيقة):\n"
+                + made["code"] + "\nشغل الجسر في Termux بنفس الكود، "
+                "وبعدها قول «حالة ترمكس».", "action": "termux_pairing"}
+    if _contains(text, ("استلم ترمكس", "claim termux")):
+        parts = text.replace("：", " ").split()
+        code = parts[-1] if parts else ""
+        return {"reply": termux_bridge.claim(db, user, code)["message_ar"],
+                "action": "termux_claim"}
+    if _contains(text, ("حالة ترمكس", "حاله ترمكس", "termux status")):
+        return {"reply": termux_bridge.status(db, user)["message_ar"],
+                "action": "termux_status"}
+    if _contains(text, ("شغل في ترمكس", "نفذ في ترمكس", "run in termux")):
+        rest = text
+        for phrase in ("شغل في ترمكس", "نفذ في ترمكس", "run in termux"):
+            rest = rest.replace(phrase, " ")
+        parts = rest.strip(" :：").split()
+        if not parts:
+            return {"reply": "قول الأمر كده: «شغل في ترمكس whoami» أو "
+                    "«شغل في ترمكس sabdns example.com». المسموح بس: "
+                    + "، ".join(termux_bridge.WHITELIST),
+                    "action": "termux_command_help"}
+        queued = termux_bridge.queue(db, user, parts[0].casefold(),
+                                     parts[1] if len(parts) > 1 else "")
+        return {"reply": queued["message_ar"],
+                "action": "termux_command",
+                "command_id": queued.get("command_id")}
+    return None
+
+
 def handle_local_turn(db: Session, user: User, text: str) -> dict | None:
     """Handle a chat turn locally, or return None for the AI provider."""
+    termux = _termux_turn(db, user, text)
+    if termux is not None:
+        return termux
     if _contains(text, _SECRET_ASK):
         return {
             "reply": "لا، مقدرش أقول أي مفتاح أو قيمة سرية، لا في الشات "

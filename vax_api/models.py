@@ -338,6 +338,37 @@ class ScanAuthorization(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class TermuxPairing(Base):
+    __tablename__ = "vax_termux_pairings"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("vax_users.id", ondelete="CASCADE"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class TermuxDevice(Base):
+    __tablename__ = "vax_termux_devices"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("vax_users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80), default="Termux")
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    claim_hash: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+class TermuxCommand(Base):
+    __tablename__ = "vax_termux_commands"
+    id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid4()))
+    device_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("vax_termux_devices.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("vax_users.id", ondelete="CASCADE"), index=True)
+    command: Mapped[str] = mapped_column(String(32), nullable=False)
+    arg: Mapped[str] = mapped_column(String(253), default="")
+    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
+    result: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
 def model_inventory() -> list[dict]:
     """Table and column inventory for diagnostics, without any row data."""
     inventory = []

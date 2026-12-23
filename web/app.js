@@ -193,6 +193,16 @@ async function send(text) {
       }
       history.push({ role: "assistant", content: data.reply });
       addMessage("assistant", data.reply);
+      if (message.includes("ترمكس") && data.reply.includes("بعت")) {
+        for (let i = 0; i < 12; i++) {
+          await new Promise(r => setTimeout(r, 3000));
+          const [r2, d2] = await api("/v1/termux/commands/latest");
+          if (r2.ok && d2.status === "done") {
+            addMessage("assistant", "نتيجة Termux:\n" + d2.result);
+            break;
+          }
+        }
+      }
     } else if (res.status === 503) {
       addMessage("assistant",
         "الذكاء الاصطناعي العام مش متظبط على الخادم لسه، فمقدرش أرد " +
@@ -688,3 +698,16 @@ document.getElementById("back-btn")?.addEventListener("click", () => {
 document.getElementById("phone-btn")?.addEventListener("click", () => {
   document.getElementById("mic-btn")?.click();
 });
+
+/* Termux bridge status in header (online/offline, honest). */
+async function refreshTermuxStatus() {
+  const el = document.getElementById("termux-status");
+  if (!el || !token) return;
+  try {
+    const [res, data] = await api("/v1/termux/status");
+    if (res.ok) el.textContent = data.online ? "Termux متصل" :
+      (data.linked ? "Termux غير متصل" : "متصل الآن");
+  } catch (e) { /* keep default label */ }
+}
+setInterval(refreshTermuxStatus, 15000);
+setTimeout(refreshTermuxStatus, 1500);
