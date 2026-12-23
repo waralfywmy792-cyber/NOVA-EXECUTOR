@@ -690,3 +690,20 @@ body::before{content:"";position:fixed;inset:-18% -30%;pointer-events:none;z-ind
  .chip{font-size:11.5px;padding:6px 8px}
  .msg{max-width:92%}
 }
+
+/* VAX-CORNERS v19 — exact reference radii, measured proportions */
+:root{--r-bubble:24px;--r-pill:999px;--r-send:14px;--r-nav:28px;--r-card:24px}
+html,body{overflow-x:hidden;max-width:100%}
+*,*::before,*::after{box-sizing:border-box}
+.bubble,.msg.user .bubble,.msg.assistant .bubble{border-radius:var(--r-bubble)!important;clip-path:none!important;overflow-wrap:break-word}
+.chip,.composer-box,.model-pill,.date-pill,.nav-item.active{border-radius:var(--r-pill)!important}
+#chat-send{border-radius:var(--r-send)!important;flex:0 0 auto}
+.bottom-nav{border-radius:var(--r-nav) var(--r-nav) 0 0!important}
+.circle-btn,.round-glass,.header-avatar,.msg .avatar,.nav-sparkle{border-radius:50%!important;aspect-ratio:1/1;flex:0 0 auto}
+.nav-sparkle{border-radius:16px!important}
+.sheet{border-radius:var(--r-nav) var(--r-nav) 0 0!important}
+.hero,.sab-panel,.auth-form{border-radius:var(--r-card)!important}
+.chips{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;max-width:100%}
+.chips::-webkit-scrollbar{display:none}
+.composer{max-width:100%}
+img{max-width:100%}

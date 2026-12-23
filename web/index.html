@@ -11,9 +11,9 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="VAX">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/web/icon.svg?v=18" type="image/svg+xml">
+<link rel="icon" href="/web/icon.svg?v=19" type="image/svg+xml">
 <title>VAX — كلّمه، يردّ، ويفحص من الشات</title>
-<link rel="stylesheet" href="/web/app.css?v=18">
+<link rel="stylesheet" href="/web/app.css?v=19">
 </head>
 <body>
 <main class="chat-shell" aria-label="شات VAX">
@@ -136,14 +136,14 @@
     </section>
   </div>
 </main>
-<script src="/web/app.js?v=18"></script>
+<script src="/web/app.js?v=19"></script>
 <script>
 if ("serviceWorker" in navigator) {
   let reloaded = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (reloaded) return; reloaded = true; location.reload();
   });
-  navigator.serviceWorker.register("/service-worker.js?v=18", {updateViaCache: "none"})
+  navigator.serviceWorker.register("/service-worker.js?v=19", {updateViaCache: "none"})
     .then(reg => reg.update()).catch(() => {});
 }
 </script>
