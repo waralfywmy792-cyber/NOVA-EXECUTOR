@@ -629,3 +629,21 @@ inputEl.focus();
   };
   check(); setInterval(check, 30000);
 })();
+
+/* ---- cosmic v15: center sparkle, mic, plus ---- */
+document.querySelector(".nav-sparkle")?.addEventListener("click", () => {
+  setActiveNav("chat"); closeSheet();
+  document.getElementById("chat-input")?.focus();
+  document.getElementById("messages")?.scrollTo({top: 0, behavior: "smooth"});
+});
+document.getElementById("plus-btn")?.addEventListener("click", () =>
+  document.getElementById("attach-input")?.click());
+document.getElementById("mic-btn")?.addEventListener("click", () => {
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const input = document.getElementById("chat-input");
+  if (!Rec) { if (input) input.placeholder = "المتصفح ده مش بيدعم الصوت، اكتب هنا…"; input?.focus(); return; }
+  const rec = new Rec(); rec.lang = "ar-EG"; rec.interimResults = false;
+  rec.onresult = (e) => { if (input) { input.value = e.results[0][0].transcript; input.focus(); } };
+  rec.onerror = () => { if (input) input.placeholder = "ما سمعتكش، جرب تاني أو اكتب هنا…"; };
+  rec.start();
+});
