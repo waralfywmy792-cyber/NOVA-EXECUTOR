@@ -1,4 +1,4 @@
-const CACHE_NAME = "vax-shell-v13";
+const CACHE_NAME = "vax-shell-v14";
 const SHELL = ["/", "/web/app.css", "/web/app.js", "/web/icon.svg", "/manifest.webmanifest"];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(SHELL)));

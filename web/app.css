@@ -364,3 +364,81 @@ body{background:radial-gradient(900px 500px at 80% -10%,rgba(37,99,235,.35),tran
 .sab-note{color:#93c5fd;font-size:12px;margin:12px 0 0;text-align:center}
 .composer{backdrop-filter:blur(14px)}
 #chat-send{box-shadow:0 0 22px rgba(59,130,246,.8)}
+
+/* VAX-PREMIUM v14 — polished glass, glow and motion (Sabir: «ظبط الشكل خليه حلو») */
+:root{--vax-blue:#2f8bff;--vax-cyan:#38e1ff;--vax-line:rgba(125,211,252,.38)}
+::selection{background:rgba(47,139,255,.55);color:#fff}
+body{background:
+ radial-gradient(1000px 560px at 85% -12%,rgba(37,99,235,.5),transparent 62%),
+ radial-gradient(760px 460px at -10% 112%,rgba(14,165,233,.3),transparent 62%),
+ radial-gradient(520px 320px at 50% 55%,rgba(56,225,255,.07),transparent 70%),
+ linear-gradient(180deg,#051233 0%,#020a1f 52%,#01040f 100%)}
+.chat-shell{box-shadow:0 0 90px rgba(37,99,235,.22)}
+.chat-header{border-bottom:1px solid var(--vax-line);
+ background:linear-gradient(180deg,rgba(10,32,84,.88),rgba(3,12,36,.66));
+ box-shadow:0 14px 38px rgba(0,0,0,.5),inset 0 -1px 0 rgba(125,211,252,.22)}
+.brand .logo{border-radius:16px;border-color:rgba(125,211,252,.75);
+ box-shadow:0 0 0 1px rgba(56,225,255,.18),0 0 30px rgba(59,130,246,.85)}
+.brand-text b{background:linear-gradient(180deg,#fff 8%,#bae6fd 52%,#2f8bff 100%);
+ -webkit-background-clip:text;background-clip:text}
+.circle-btn{transition:transform .18s ease,filter .18s ease,box-shadow .18s ease}
+.circle-btn:hover{box-shadow:0 0 24px rgba(56,225,255,.65),inset 0 0 14px rgba(56,225,255,.3)}
+.secure-pill,.date-pill,.status-bar{backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.status-bar{box-shadow:0 8px 26px rgba(0,0,0,.35),0 0 18px rgba(37,99,235,.22)}
+.hero{border-radius:30px;padding:32px 22px 28px;
+ background:linear-gradient(155deg,rgba(37,99,235,.5),rgba(8,25,64,.82) 52%,rgba(2,10,31,.94));
+ border:1px solid rgba(125,211,252,.5);
+ box-shadow:0 26px 64px rgba(0,0,0,.55),0 0 44px rgba(37,99,235,.34),inset 0 1px 0 rgba(255,255,255,.22)}
+.hero::after{content:"";position:absolute;inset:0;pointer-events:none;
+ background:linear-gradient(115deg,transparent 32%,rgba(186,230,253,.14) 48%,transparent 62%);
+ transform:translateX(-70%);animation:hero-shine 5.5s ease-in-out infinite}
+@keyframes hero-shine{0%,55%{transform:translateX(-70%)}85%,100%{transform:translateX(70%)}}
+.hero .welcome-logo{width:104px;height:104px;border-radius:26px;
+ border:1px solid rgba(125,211,252,.65);
+ box-shadow:0 0 0 6px rgba(47,139,255,.1),0 0 52px rgba(59,130,246,.9);
+ animation:logo-float 4.5s ease-in-out infinite}
+@keyframes logo-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+.hero h1{font-size:28px;letter-spacing:.2px;text-shadow:0 2px 22px rgba(56,225,255,.4)}
+.hero-btn{padding:12px 24px;font-size:15px;transition:transform .18s ease,filter .18s ease;
+ background:linear-gradient(135deg,#2f8bff,#0ea5e9 58%,#2563eb);
+ box-shadow:0 10px 28px rgba(37,99,235,.6),inset 0 1px 0 rgba(255,255,255,.35)}
+.hero-btn:hover{filter:brightness(1.14);transform:translateY(-2px)}
+.hero-btn:active{transform:scale(.97)}
+.sab-panel{border-radius:26px;background:linear-gradient(160deg,rgba(15,42,102,.66),rgba(4,14,40,.66));
+ border:1px solid rgba(125,211,252,.34);
+ box-shadow:0 18px 44px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.1)}
+.sab-card{transition:transform .18s ease,border-color .18s ease,background .18s ease;
+ background:linear-gradient(160deg,rgba(37,99,235,.34),rgba(10,28,70,.5))}
+.sab-card:hover{transform:translateY(-3px);border-color:rgba(56,225,255,.65)}
+.msg{animation:msg-in .32s ease both}
+@keyframes msg-in{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
+.bubble{border-radius:20px;clip-path:none}
+.msg.user .bubble{border-start-end-radius:7px;
+ background:linear-gradient(150deg,#35a0ff,#1267e8 55%,#0a44b8);
+ box-shadow:0 12px 30px rgba(11,63,168,.6),inset 0 1px 0 rgba(255,255,255,.3)}
+.msg.assistant .bubble{border-start-start-radius:7px;
+ background:linear-gradient(160deg,rgba(16,42,98,.86),rgba(7,20,52,.82));
+ border-color:rgba(125,211,252,.42);
+ box-shadow:0 12px 30px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.09)}
+.msg .avatar{border-radius:14px}
+.chip{border-radius:999px;transition:transform .18s ease,background .18s ease,box-shadow .18s ease}
+.chip:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(37,99,235,.42)}
+.composer-box{transition:border-color .2s ease,box-shadow .2s ease;
+ background:linear-gradient(180deg,rgba(10,30,76,.92),rgba(4,14,40,.92))}
+.composer-box:focus-within{border-color:rgba(56,225,255,.85);
+ box-shadow:0 0 0 3px rgba(56,225,255,.16),0 0 30px rgba(47,139,255,.55)}
+#chat-send{transition:transform .18s ease,filter .18s ease;
+ background:radial-gradient(circle at 32% 28%,#7dd3fc,#2f8bff 48%,#0b4fd6 78%);
+ box-shadow:0 0 32px rgba(56,225,255,.75),inset 0 1px 0 rgba(255,255,255,.45)}
+#chat-send:hover:not(:disabled){transform:translateY(-2px) scale(1.03)}
+.bottom-nav{background:linear-gradient(180deg,rgba(7,22,58,.9),rgba(2,8,26,.96));
+ border-top:1px solid rgba(125,211,252,.3);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.nav-item{transition:color .18s ease,background .18s ease}
+.nav-item.active{background:linear-gradient(180deg,rgba(47,139,255,.24),rgba(47,139,255,.06));
+ box-shadow:inset 0 0 0 1px rgba(125,211,252,.28)}
+.sheet{border-radius:28px 28px 0 0;animation:sheet-in .3s ease both}
+@keyframes sheet-in{from{transform:translateY(26px);opacity:.4}to{transform:none;opacity:1}}
+.sheet-item,.sheet-stat{border-radius:16px}
+.auth-form{border-radius:22px;box-shadow:0 18px 44px rgba(0,0,0,.45)}
+@media (max-width:480px){.hero{padding:26px 16px 22px}.hero h1{font-size:24px}
+ .hero .welcome-logo{width:88px;height:88px}.sab-panel{margin-inline:8px}}
