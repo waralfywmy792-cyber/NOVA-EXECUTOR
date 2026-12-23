@@ -607,3 +607,86 @@ body{background:
  #chat-send{width:50px;height:50px}
  .nav-sparkle{width:60px;height:60px;border-radius:50%}
 }
+
+/* VAX-REFERENCE v18 — Sabir's new reference, phone-dense: rich nebula,
+   assistant header, 18px bubbles, small chips, rounded-square send/nav. */
+body{background:
+ radial-gradient(560px 300px at 92% 6%,rgba(217,70,239,.5),transparent 62%),
+ radial-gradient(520px 340px at 4% 30%,rgba(124,58,237,.55),transparent 64%),
+ radial-gradient(620px 380px at 108% 66%,rgba(14,165,233,.5),transparent 62%),
+ radial-gradient(480px 320px at -8% 96%,rgba(168,85,247,.5),transparent 64%),
+ radial-gradient(380px 240px at 55% 46%,rgba(56,189,248,.22),transparent 70%),
+ radial-gradient(1.6px 1.6px at 12% 18%,#fff,transparent 60%),
+ radial-gradient(1.2px 1.2px at 34% 9%,rgba(255,255,255,.85),transparent 60%),
+ radial-gradient(1.8px 1.8px at 67% 24%,#fff,transparent 60%),
+ radial-gradient(1.2px 1.2px at 86% 38%,rgba(255,255,255,.8),transparent 60%),
+ radial-gradient(1.5px 1.5px at 22% 58%,rgba(255,255,255,.85),transparent 60%),
+ radial-gradient(1.2px 1.2px at 48% 74%,rgba(255,255,255,.75),transparent 60%),
+ radial-gradient(1.7px 1.7px at 78% 88%,#fff,transparent 60%),
+ radial-gradient(1.2px 1.2px at 8% 84%,rgba(255,255,255,.8),transparent 60%),
+ linear-gradient(180deg,#150a3d 0%,#0d0630 48%,#05021a 100%)}
+body::before{content:"";position:fixed;inset:-18% -30%;pointer-events:none;z-index:0;
+ background:
+  radial-gradient(42% 20% at 78% 18%,rgba(56,225,255,.34),transparent 70%),
+  radial-gradient(46% 24% at 12% 62%,rgba(217,70,239,.3),transparent 72%),
+  radial-gradient(38% 20% at 88% 84%,rgba(59,130,246,.36),transparent 70%);
+ filter:blur(34px);transform:rotate(-8deg)}
+.chat-shell{z-index:1;max-width:520px}
+.chat-header{padding:calc(8px + env(safe-area-inset-top)) 12px 2px}
+.header-row{direction:rtl;gap:9px;justify-content:flex-start}
+.header-avatar{flex:0 0 auto;width:52px;height:52px;border-radius:50%;display:grid;
+ place-items:center;color:#fff;font-size:26px;line-height:1;
+ background:radial-gradient(circle at 32% 26%,#7dd3fc,#6366f1 48%,#d946ef 92%);
+ border:1px solid rgba(221,214,254,.85);
+ box-shadow:0 0 0 3px rgba(139,92,246,.2),0 0 26px rgba(168,85,247,.9);
+ text-shadow:0 0 12px #fff}
+.header-title{display:flex;flex-direction:column;gap:1px;line-height:1.25;min-width:0}
+.header-title b{font-size:19px;font-weight:800;color:#fff;white-space:nowrap}
+.header-title .online{display:flex;align-items:center;gap:6px;font-size:12.5px;color:#d8ccff}
+.header-title .online i{width:8px;height:8px;border-radius:50%;background:#22c55e;
+ box-shadow:0 0 9px #22c55e}
+.header-actions{margin-inline-start:auto;gap:8px}
+.circle-btn{width:42px;height:42px;background:rgba(46,24,102,.42);
+ border:1px solid rgba(221,214,254,.5);box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
+.circle-btn svg{width:20px;height:20px}
+.model-row{display:flex;direction:ltr;padding:6px 2px 0}
+.model-pill{margin:0;padding:5px 13px;font-size:12.5px;font-weight:600;
+ background:rgba(46,24,102,.42);border:1px solid rgba(221,214,254,.5);box-shadow:none}
+.messages{padding:8px 12px 10px;gap:13px}
+.date-pill{padding:3px 18px;font-size:12.5px}
+.msg{max-width:88%;gap:7px}
+.bubble{border-radius:18px;padding:10px 14px 6px;font-size:14.5px;line-height:1.7}
+.msg.user .bubble{border-radius:18px;
+ background:linear-gradient(145deg,rgba(56,150,248,.94),rgba(79,70,229,.94) 58%,rgba(147,51,234,.92))}
+.msg.assistant .bubble{border-radius:18px;
+ background:linear-gradient(160deg,rgba(170,160,230,.32),rgba(62,42,138,.4));
+ border:1px solid rgba(221,214,254,.48)}
+.msg .avatar{width:34px;height:34px;font-size:16px}
+.msg-meta{font-size:10.5px;margin-top:2px}
+.msg-actions{display:flex;gap:14px;align-items:center;margin-top:5px;
+ padding-top:6px;border-top:1px solid rgba(221,214,254,.18)}
+.msg-actions button{background:none;border:0;cursor:pointer;color:#e9e2ff;
+ font-size:14px;line-height:1;padding:2px;opacity:.88}
+.msg-actions button.on{opacity:1;filter:drop-shadow(0 0 6px rgba(125,211,252,.95))}
+.chips{padding:2px 10px 8px;gap:6px;flex-wrap:nowrap}
+.chip{min-height:34px;padding:6px 10px;font-size:12px;gap:4px;white-space:nowrap}
+.composer{margin:0 10px 8px;gap:8px;direction:rtl}
+.round-glass{width:44px;height:44px}
+.round-glass svg{width:21px;height:21px}
+.composer-box{min-height:52px;padding:3px 5px 3px 16px}
+.composer-box textarea{min-height:40px;padding:9px 2px;font-size:14.5px}
+#chat-send{width:46px;height:40px;border-radius:13px}
+#chat-send svg{width:21px;height:21px}
+.bottom-nav{border-radius:22px 22px 0 0;padding:7px 6px calc(7px + env(safe-area-inset-bottom))}
+.nav-item{gap:2px;padding:5px 1px 3px;font-size:11.5px;border-radius:16px}
+.nav-item svg{width:22px;height:22px}
+.nav-item.active{background:linear-gradient(180deg,rgba(56,150,248,.4),rgba(124,58,237,.2))}
+.nav-sparkle{width:52px;height:52px;border-radius:16px;margin-top:-18px}
+.nav-sparkle svg{width:28px;height:28px}
+@media (max-width:430px){
+ .header-avatar{width:48px;height:48px;font-size:23px}
+ .header-title b{font-size:17.5px}
+ .circle-btn{width:40px;height:40px}
+ .chip{font-size:11.5px;padding:6px 8px}
+ .msg{max-width:92%}
+}

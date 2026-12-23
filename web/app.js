@@ -60,6 +60,32 @@ function addMessage(role, text, extraClass, when) {
       meta.appendChild(checks);
     }
     bubble.append(body, meta);
+    if (role === "assistant") {
+      const actions = document.createElement("span");
+      actions.className = "msg-actions";
+      const mk = (label, glyph, fn) => {
+        const b = document.createElement("button");
+        b.type = "button"; b.textContent = glyph;
+        b.setAttribute("aria-label", label); b.title = label;
+        b.addEventListener("click", () => fn(b));
+        return b;
+      };
+      actions.append(
+        mk("انسخ الرد", "⧉", (b) => {
+          if (navigator.clipboard) navigator.clipboard.writeText(text);
+          b.textContent = "✓"; setTimeout(() => { b.textContent = "⧉"; }, 1200);
+        }),
+        mk("عجبني", "👍", (b) => b.classList.toggle("on")),
+        mk("ما عجبنيش", "👎", (b) => b.classList.toggle("on")),
+        mk("اسمع الرد", "🔊", () => {
+          if ("speechSynthesis" in window) {
+            speechSynthesis.cancel();
+            const u = new SpeechSynthesisUtterance(text);
+            u.lang = "ar-EG"; speechSynthesis.speak(u);
+          }
+        }));
+      bubble.appendChild(actions);
+    }
   }
   row.appendChild(bubble);
   messagesEl.appendChild(row);
@@ -303,6 +329,13 @@ $("menu-btn").addEventListener("click", () => {
   sheetItem("بتقدر تعمل إيه؟", "قدرات VAX الحالية بصراحة", () => {
     closeSheet(); send("ايه الحاجات اللي بتقدر تعملها دلوقتي؟");
   });
+  sheetItem("ابحث في محادثاتك", "بحث حقيقي في محادثات حسابك", () => {
+    closeSheet();
+    const bar = $("search-bar"); bar.hidden = false; $("search-input").focus();
+  });
+  sheetItem("الخزنة الآمنة", "مفاتيحك المشفرة وحالتها", () => {
+    closeSheet(); openVault();
+  });
   sheetItem("محادثة جديدة", "يبدأ محادثة نظيفة من غير ما يمسح القديمة", () => {
     closeSheet(); clearChat(true);
   });
@@ -312,7 +345,7 @@ $("menu-btn").addEventListener("click", () => {
 });
 
 /* ---- search: real server search over this account's chats ---- */
-$("search-btn").addEventListener("click", () => {
+$("search-btn")?.addEventListener("click", () => {
   const bar = $("search-bar");
   bar.hidden = !bar.hidden;
   if (!bar.hidden) $("search-input").focus();
@@ -646,4 +679,12 @@ document.getElementById("mic-btn")?.addEventListener("click", () => {
   rec.onresult = (e) => { if (input) { input.value = e.results[0][0].transcript; input.focus(); } };
   rec.onerror = () => { if (input) input.placeholder = "ما سمعتكش، جرب تاني أو اكتب هنا…"; };
   rec.start();
+});
+
+/* ---- v18 reference header: back + voice call ---- */
+document.getElementById("back-btn")?.addEventListener("click", () => {
+  closeSheet(); setActiveNav("chat"); scrollDown(); inputEl.focus();
+});
+document.getElementById("phone-btn")?.addEventListener("click", () => {
+  document.getElementById("mic-btn")?.click();
 });
