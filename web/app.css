@@ -556,3 +556,54 @@ body{background:
 .auth-form{background:rgba(43,20,96,.72);border-color:rgba(196,181,253,.45)}
 @media (max-width:480px){.model-pill{padding:7px 10px;font-size:12px}.brand-text .vault{display:none}.brand-text b{font-size:24px}.round-glass{width:50px;height:50px}
  #chat-send{width:52px;height:52px}.nav-sparkle{width:58px;height:58px}}
+
+/* VAX-CORNERS v16 — exact reference corners/parts (Sabir: «اظبط نفس الزوايا زي في الصوره»):
+   model pill top-left, clean first screen (no hero/SAB/status strips),
+   bubbles 24px all corners, sparkle circle avatar, full-pill chips/composer,
+   round gradient send INSIDE composer, round center nav sparkle. */
+.chat-header{background:transparent;border-bottom:0;border-radius:0;box-shadow:none;
+ padding:calc(12px + env(safe-area-inset-top)) 14px 4px;backdrop-filter:none;-webkit-backdrop-filter:none}
+.header-row{direction:ltr;justify-content:space-between}
+.model-pill{order:1;margin-right:auto;padding:10px 20px;border-radius:999px;font-size:16px;
+ background:rgba(58,32,128,.38);border:1px solid rgba(221,214,254,.55)}
+.header-actions{order:2;gap:9px}
+.circle-btn{width:44px;height:44px;background:rgba(58,32,128,.38);
+ border:1px solid rgba(221,214,254,.45);box-shadow:none}
+.circle-btn svg{width:21px;height:21px}
+.secure-pill,.status-bar,.hero,.sab-panel,.shield-line{display:none!important}
+.messages{padding:10px 14px 12px;gap:16px}
+.date-pill{padding:6px 30px;border-radius:999px;font-size:15px;color:#f0ebff;
+ background:rgba(58,32,128,.35);border:1px solid rgba(221,214,254,.5)}
+.msg{max-width:92%;gap:10px}
+.bubble{border-radius:24px;padding:15px 20px 9px;font-size:16.5px;line-height:1.75}
+.msg.user .bubble{border-radius:24px}
+.msg.assistant .bubble{border-radius:24px}
+.msg .avatar{width:52px;height:52px;border-radius:50%}
+.sparkle-avatar{display:grid;place-items:center;color:#fff;font-size:25px;line-height:1;
+ background:radial-gradient(circle at 32% 28%,#7dd3fc,#6366f1 48%,#c026d3 88%);
+ border:1px solid rgba(221,214,254,.85);
+ box-shadow:0 0 0 3px rgba(139,92,246,.22),0 0 26px rgba(168,85,247,.9);
+ text-shadow:0 0 10px rgba(255,255,255,.95)}
+.chips{padding:4px 12px 10px;gap:10px}
+.chip{min-height:48px;padding:10px 20px;border-radius:999px;font-size:15px}
+.composer{margin:0 12px 10px;gap:10px;align-items:center}
+.round-glass{width:56px;height:56px;border-radius:50%}
+.composer-box{border-radius:999px;padding:4px 6px 4px 20px;min-height:64px}
+.composer-box textarea{min-height:48px;padding:11px 4px}
+.ghost-btn{display:none}
+#chat-send{flex:0 0 auto;width:52px;height:52px;border-radius:50%;
+ background:linear-gradient(140deg,#38bdf8,#6366f1 55%,#c026d3);
+ border:1px solid rgba(221,214,254,.8);
+ box-shadow:0 8px 24px rgba(124,58,237,.7),inset 0 1px 0 rgba(255,255,255,.5)}
+#chat-send svg{width:25px;height:25px}
+.bottom-nav{border-radius:28px 28px 0 0;padding:10px 8px calc(10px + env(safe-area-inset-bottom))}
+.nav-item{border-radius:999px}
+.nav-sparkle{width:64px;height:64px;border-radius:50%;margin-top:-30px}
+@media (max-width:480px){
+ .model-pill{padding:9px 16px;font-size:15px}
+ .msg .avatar{width:46px;height:46px;font-size:22px}
+ .bubble{border-radius:24px;font-size:16px;padding:14px 17px 8px}
+ .round-glass{width:52px;height:52px}
+ #chat-send{width:50px;height:50px}
+ .nav-sparkle{width:60px;height:60px;border-radius:50%}
+}

@@ -19,7 +19,7 @@ function clock(date) {
   const d = date ? new Date(date) : new Date();
   return d.toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit" });
 }
-$("date-pill").textContent = "اليوم " + clock();
+$("date-pill").textContent = "اليوم";
 
 function addMessage(role, text, extraClass, when) {
   const welcome = $("welcome");
@@ -27,10 +27,10 @@ function addMessage(role, text, extraClass, when) {
   const row = document.createElement("div");
   row.className = "msg " + role + (extraClass ? " " + extraClass : "");
   if (role === "assistant") {
-    const img = document.createElement("img");
-    img.className = "avatar";
-    img.src = "/web/icon.svg?v=10";
-    img.alt = "";
+    const img = document.createElement("span");
+    img.className = "avatar sparkle-avatar";
+    img.textContent = "✦";
+    img.setAttribute("aria-hidden", "true");
     row.appendChild(img);
   }
   const bubble = document.createElement("div");

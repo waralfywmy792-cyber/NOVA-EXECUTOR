@@ -11,23 +11,16 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="VAX">
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/web/icon.svg?v=15" type="image/svg+xml">
+<link rel="icon" href="/web/icon.svg?v=16" type="image/svg+xml">
 <title>VAX — كلّمه، يردّ، ويفحص من الشات</title>
-<link rel="stylesheet" href="/web/app.css?v=15">
+<link rel="stylesheet" href="/web/app.css?v=16">
 </head>
 <body>
 <main class="chat-shell" aria-label="شات VAX">
   <header class="chat-header">
     <div class="header-row">
-      <div class="brand">
-        <img class="logo" src="/web/icon.svg?v=15" alt="شعار VAX" width="58" height="58">
-        <div class="brand-text">
-          <b dir="ltr">VAX</b>
-          <span class="vault" dir="ltr">AI SECURE VAULT</span>
-        </div>
-      </div>
+      <span class="model-pill" dir="ltr" title="نموذج VAX">✦ VAX AI ›</span>
       <div class="header-actions">
-        <span class="model-pill" dir="ltr" title="نموذج VAX">✦ VAX AI ›</span>
         <button id="search-btn" class="circle-btn" type="button"
                 aria-label="ابحث في محادثاتك" title="بحث">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
@@ -38,10 +31,6 @@
         </button>
       </div>
     </div>
-    <p class="shield-line">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.6-3 8.4-7 10-4-1.6-7-5.4-7-10V6z"/><path d="m9 12 2 2 4-4"/></svg>
-      محادثة آمنة · مفاتيحك مشفّرة في الخزنة
-    </p>
     <div id="search-bar" class="search-bar" hidden>
       <input id="search-input" type="search" maxlength="200"
              placeholder="ابحث في محادثاتك…" aria-label="ابحث في محادثاتك">
@@ -50,41 +39,7 @@
   </header>
 
   <section id="messages" class="messages" aria-live="polite" aria-label="رسائل الشات">
-    <div class="secure-pill">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
-      <span>محادثتك محفوظة في حسابك، ومفاتيحك مشفّرة داخل الخزنة<br>
-      <small>رسائل آمنة • خصوصية محمية</small></span>
-    </div>
     <div class="date-pill" id="date-pill">اليوم</div>
-    <div class="status-bar" id="status-bar" role="status">
-      <span class="status-dot" id="status-dot"></span>
-      <span id="status-text">بنتأكد من السيرفر…</span>
-      <span class="status-sep">·</span><span>Debian Linux</span>
-      <span class="status-sep">·</span><span id="status-clock"></span>
-    </div>
-    <div class="welcome hero" id="welcome">
-      <div class="hero-glow" aria-hidden="true"></div>
-      <img class="welcome-logo" src="/web/icon.svg?v=15" alt="" width="96" height="96">
-      <p class="hero-kicker" dir="ltr">VAX · COSMIC</p>
-      <h1>أهلاً يا صابر، أنا VAX</h1>
-      <p>ذكاء اصطناعي يكلمك ويرد، ويفحص من الشات نفسه.
-         فحص موقع حقيقي لازم إذن مكتوب مسجل الأول، ومن غير إذن هرفض.</p>
-      <div class="hero-actions">
-        <button type="button" class="hero-btn" data-send="حالة الأنظمة">حالة الأنظمة</button>
-        <button type="button" class="hero-btn ghost" data-send="افحص مختبر تدريب">افحص مختبر تدريب</button>
-      </div>
-    </div>
-    <section class="sab-panel" aria-label="أدوات SAB">
-      <h2>⚡ أدوات SAB بتاعتنا</h2>
-      <div class="sab-grid">
-        <div class="sab-card"><b dir="ltr">sabport</b><span>فحص منافذ</span></div>
-        <div class="sab-card"><b dir="ltr">sabdns</b><span>سجلات DNS</span></div>
-        <div class="sab-card"><b dir="ltr">sabhead</b><span>هيدرز الأمان</span></div>
-        <div class="sab-card"><b dir="ltr">sabtls</b><span>شهادة TLS</span></div>
-        <div class="sab-card"><b dir="ltr">sabping</b><span>الجهاز عايش؟</span></div>
-      </div>
-      <p class="sab-note">أدوات SAB في Termux · فحص شركة حقيقية بإذن مكتوب بس</p>
-    </section>
   </section>
 
   <form id="auth-form" class="auth-form" hidden>
@@ -114,10 +69,6 @@
     <button id="mic-btn" class="round-glass" type="button" aria-label="اتكلم بصوتك" title="اتكلم بصوتك">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
     </button>
-    <button id="chat-send" type="submit" aria-label="ابعت" title="ابعت">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5M21 3l-6.8 18-3.7-7.5L3 9.8z"/></svg>
-      <span class="visually-hidden">ابعت</span>
-    </button>
     <div class="composer-box">
       <label class="visually-hidden" for="chat-input">اكتب رسالتك</label>
       <textarea id="chat-input" rows="1" maxlength="4000" required
@@ -132,6 +83,10 @@
       </button>
       <input id="attach-input" type="file" hidden
              accept="image/*,.txt,.md,.json,.csv,.log,text/plain,text/markdown,application/json,text/csv">
+      <button id="chat-send" type="submit" aria-label="ابعت" title="ابعت">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10.5 13.5M21 3l-6.8 18-3.7-7.5L3 9.8z"/></svg>
+      <span class="visually-hidden">ابعت</span>
+    </button>
     </div>
     <button id="plus-btn" class="round-glass" type="button" aria-label="ارفق صورة أو ملف" title="ارفق صورة أو ملف">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -173,7 +128,7 @@
     </section>
   </div>
 </main>
-<script src="/web/app.js?v=15"></script>
+<script src="/web/app.js?v=16"></script>
 <script>
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/service-worker.js").catch(() => {});
